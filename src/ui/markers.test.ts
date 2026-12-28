@@ -107,7 +107,7 @@ describe('chartY', () => {
   it.each([
     ['resonance', 955, 1280],
     ['intonation', 4, 13],
-    ['weight', -1.5, 10.5],
+    ['weight', -3, 9],
   ] as const)('runs %s linearly, feminine end up, with a margin', (measure, masculine, feminine) => {
     const margin = (feminine - masculine) * 0.15;
     expect([score(measure, masculine), score(measure, feminine)]).toEqual([0, 100]);

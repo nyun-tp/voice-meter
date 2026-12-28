@@ -8,9 +8,9 @@ export interface Frame {
   t: number; // seconds since start, from the sample count
   voiced: boolean;
   pitch: number | null; // Hz
-  resonance: number | null; // Hz spacing, median of the last 2 s of voice
+  resonance: number | null; // Hz spacing, median of the last 2 s of voice since any silence over 5 s
   intonation: number | null; // semitones over the last 10 s
-  weight: number | null; // H1*-H2* in dB, median of the last 2 s of voice; higher is lighter
+  weight: number | null; // H1*-H2* in dB, median of the last 2 s of voice since any silence over 5 s; higher is lighter
 }
 export interface MeterReading {
   status: 'waiting' | 'live' | 'held';

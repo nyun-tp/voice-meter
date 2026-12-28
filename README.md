@@ -13,8 +13,10 @@ Estimates of how a voice sounds at this moment, from a few measurements. They ar
 ## Known limits
 
 - Vocal weight depends on the microphone, the room and how you speak. It is labelled an estimate and counts for little on the meter.
-- Vocal weight is read from the two lowest harmonics of your voice. A microphone or room that cuts bass, or a very different pitch, can shift it. With a high pitch, it is unreliable on vowels like "ee" and "oo".
-- Resonance and vocal weight are averaged over about 2 seconds of voice, so they take a few seconds to follow a change. Pauses are not counted, so right after one they still show the voice from before it.
+- Vocal weight is read from the two lowest harmonics of your voice. A microphone or room that cuts bass, or a very different pitch, can shift it. Raising your pitch by a few semitones makes it read lighter even if nothing else changed.
+- Vocal weight often has no reading on vowels like "ee" and "oo" at higher pitches. That is on purpose: it would be wrong there.
+- Intonation looks back over the last 10 seconds.
+- Resonance and vocal weight are averaged over about 2 seconds of voice, so they take a few seconds to follow a change. Pauses are not counted, so right after a short one they still show the voice from before it. After a silence of more than 5 seconds they start over.
 - Resonance follows a darker voice less than a brighter one, and a low voice may hardly read darker when you darken it.
 - Very low, creaky voice under 65 Hz is not charted.
 - A very quiet note held with no pauses can drop out after a few seconds.

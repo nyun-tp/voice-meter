@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { synthVoice, tube } from '../../test/synth';
+import { Meter } from '../meter';
 import type { Frame } from '../types';
+import { liveValue, runs } from '../ui/markers';
 import { Analyzer } from './analyzer';
 import { PitchTracker } from './pitch';
 
@@ -143,7 +145,7 @@ describe('Analyzer', () => {
   });
 
   it('averages resonance and weight over voice, not time, so a long pause changes neither', () => {
-    const frames = analyze(join(voice(48000, 3, 200, 1000), new Float32Array(3 * 48000), voice(48000, 2, 200, 1180)), 48000);
+    const frames = analyze(join(voice(48000, 3, 150, 1000), new Float32Array(3 * 48000), voice(48000, 2, 150, 1180)), 48000);
     const before = frames.filter((f) => f.t < 2.9).at(-1)!;
     const after = frames.filter((f) => f.t > 3.5 && f.voiced);
     // The first frames back repeat the voice from before the pause: no restart on a handful of onsets.
@@ -170,6 +172,65 @@ describe('Analyzer', () => {
     expect(spread(settled.map((f) => f.resonance!))).toBeLessThan(11); // 3 points
     expect(spread(settled.map((f) => f.weight!))).toBeLessThan(0.6); // 5 points
     expect(Math.max(...settled.map((f) => f.intonation!))).toBeLessThan(0.5);
+  });
+
+  it('reads a breathy voice well above a pressed one, and a neutral one near its known weight', () => {
+    const weightOf = (h1Db: number): number => {
+      const samples = synthVoice({ f0: 120, formants: tube(1090), seconds: 2, sampleRate: 48000, h1Db });
+      return analyze(samples, 48000).at(-1)!.weight!;
+    };
+    // The source falls 12 dB per octave and the lips give 6 back: 6 dB from the first harmonic to the second.
+    expect(Math.abs(weightOf(0) - 6)).toBeLessThan(1.2);
+    expect(weightOf(4) - weightOf(-4)).toBeGreaterThan(4);
+  });
+
+  const DARK = () => voice(16000, 3, 150, 1000);
+  const BRIGHT = () => voice(16000, 3, 150, 1180);
+
+  it('forgets the old voice after a long silence, and waits for 20 readings of the new one', () => {
+    const frames = analyze(join(DARK(), new Float32Array(60 * 16000), BRIGHT()), 16000);
+    const after = frames.filter((f) => f.t > 4 && f.voiced);
+    for (const measure of ['resonance', 'weight'] as const) {
+      const first = after.findIndex((f) => f[measure] !== null);
+      expect(first).toBeGreaterThanOrEqual(19);
+      expect(first).toBeLessThan(30);
+    }
+    for (const frame of after) if (frame.resonance !== null) within(frame.resonance, 1180, 0.03);
+  });
+
+  it('keeps the old voice through a 3 s pause', () => {
+    const frames = analyze(join(DARK(), new Float32Array(3 * 16000), BRIGHT()), 16000);
+    const first = frames.find((f) => f.t > 4 && f.voiced)!;
+    within(first.resonance!, 1000, 0.03);
+    expect(first.weight).not.toBeNull();
+  });
+
+  it('shows its first reading as early when a long silence comes before it', () => {
+    // 75 ms of voice is too short to show anything.
+    const frames = analyze(join(voice(16000, 0.1), new Float32Array(8 * 16000), BRIGHT()), 16000);
+    const voiced = frames.filter((f) => f.t > 4 && f.voiced);
+    expect(voiced.findIndex((f) => f.resonance !== null)).toBe(4);
+    expect(voiced.findIndex((f) => f.weight !== null)).toBe(4);
+  });
+
+  it('drops weight from the chart and the meter while "ee" is held at a high pitch', () => {
+    const vowel = (formants: number[], seconds: number): Float32Array =>
+      synthVoice({ f0: 230, formants, seconds, sampleRate: 16000 });
+    const speech = vowel([730, 1090, 2440, 3400, 4500], 4);
+    const frames = analyze(join(speech, vowel([270, 2290, 3010, 3600, 4500], 10)), 16000);
+    const meter = new Meter();
+    const seen = frames.map((frame) => {
+      meter.push(frame);
+      const now = frame.t;
+      return { t: now, chart: liveValue(runs(frames, 'weight', 0, now), now), marker: meter.read().markers.weight };
+    });
+    const speaking = seen.filter((s) => s.t < 3.9).at(-1)!;
+    expect(speaking.chart).not.toBeNull();
+    expect(speaking.marker).toBeDefined();
+    // The medians hold 2 s of voice and the meter 3 s more.
+    for (const s of seen.filter((s) => s.t > 6.5)) expect(s.chart).toBeNull();
+    for (const s of seen.filter((s) => s.t > 9.5)) expect(s.marker).toBeUndefined();
+    expect(meter.read().markers.resonance).toBeDefined();
   });
 
   it('keeps bounded history over 30 minutes', () => {

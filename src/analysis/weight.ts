@@ -1,6 +1,8 @@
 // Vocal weight is H1*-H2*: how far the first harmonic stands above the second, with the formants taken out.
 // It replaced the balance of energy above and below 1 kHz, which followed the vowel more than the voice.
 
+import { WEIGHT_MIN_F1_PER_PITCH } from '../config';
+
 // What one formant adds at `hz`, in dB over what it adds at 0 Hz (Iseli and Alwan, 2004).
 function lift(hz: number, formant: number, sampleRate: number): number {
   const bandwidth = 80 + (120 * formant) / 5000; // the authors' estimate; measured ones are too noisy
@@ -25,9 +27,9 @@ function powerAt(window: Float32Array, sampleRate: number, hz: number): number {
   return re * re + im * im;
 }
 
-/** H1*-H2* in dB, higher for a lighter voice; null without a pitch, two formants or sound at both harmonics. */
+/** H1*-H2* in dB, higher is lighter; null without a pitch, two formants, sound, or F1 well above the pitch. */
 export function h1h2(window: Float32Array, sampleRate: number, pitch: number | null, formants: number[]): number | null {
-  if (pitch === null || formants.length < 2) return null;
+  if (pitch === null || formants.length < 2 || formants[0] < WEIGHT_MIN_F1_PER_PITCH * pitch) return null;
   const level = (hz: number): number =>
     formants.reduce((db, f) => db - lift(hz, f, sampleRate), 10 * Math.log10(powerAt(window, sampleRate, hz)));
   const difference = level(pitch) - level(2 * pitch);

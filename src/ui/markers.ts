@@ -82,7 +82,6 @@ export function chartY(measure: Measure, value: number, height: number): number 
     share = Math.log(value / bottom) / Math.log(top / bottom);
   } else {
     const at = (score: number): number => SCORE_POINTS[measure].find((point) => point[1] === score)![0];
-    // Signed: for weight the feminine end is the smaller number.
     const span = at(100) - at(0);
     share = (value - at(0) + CHART_MARGIN * span) / ((1 + 2 * CHART_MARGIN) * span);
   }

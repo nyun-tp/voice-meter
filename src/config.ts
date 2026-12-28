@@ -37,6 +37,10 @@ export const FLOOR_START_DBFS = -60;
 export const FLOOR_START_S = 0.25;
 export const OCTAVE_JUMP_SEMITONES = 10;
 
+// Weight gives no reading below this F1 to pitch ratio: F1 then sits among the two harmonics being compared,
+// where a small error in F1 or its width moves the result so far that it can come out reversed.
+export const WEIGHT_MIN_F1_PER_PITCH = 2.5;
+
 // Intonation: distance between two percentiles of the voiced pitches.
 export const SWING_PERCENTILES = [0.1, 0.9];
 export const SWING_MIN_VALUES = 40;
@@ -44,6 +48,9 @@ export const SWING_MIN_VALUES = 40;
 // The frame stream, one frame per PITCH_STEP_S. Frame values look back this far.
 export const MEDIAN_WINDOW_S = 2; // resonance and weight: this much voice, however long the pauses in it
 export const MEDIAN_MIN_VALUES = 5; // single windows can be off by a third
+// A silence longer than this empties those 2 s, and the next values wait for this many readings.
+export const MEDIAN_FORGET_AFTER_S = 5;
+export const MEDIAN_MIN_VALUES_AFTER_FORGET = 20;
 export const INTONATION_WINDOW_S = 10; // of listening, pauses included
 
 // Scoring, from 0 (masculine) to 100 (feminine): [value, score] points by ascending value, flat past the ends.
@@ -51,7 +58,7 @@ export const SCORE_POINTS = {
   pitch: [[85, 0], [145, 40], [175, 60], [235, 100]], // Hz
   resonance: [[955, 0], [1280, 100]], // formant spacing, Hz
   intonation: [[4, 0], [13, 100]], // semitones
-  weight: [[-1.5, 0], [10.5, 100]], // H1*-H2*, dB: heavy to light
+  weight: [[-3, 0], [9, 100]], // H1*-H2*, dB: heavy to light
 };
 // Scores from the first to the second, both included, are androgynous.
 export const ANDROGYNOUS_SCORES = [40, 60];
