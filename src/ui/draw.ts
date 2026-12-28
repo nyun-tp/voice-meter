@@ -1,12 +1,6 @@
 // Canvas drawing. Sizes are CSS pixels; the caller has scaled the context for the screen.
-import {
-  ANDROGYNOUS_SCORES,
-  BAND_ALPHA,
-  CHART_PITCH_HZ,
-  CHART_SECONDS,
-  HELD_ALPHA,
-  SUB_RANGE_FROM_HZ,
-} from '../config';
+import { BAND_ALPHA, HELD_ALPHA } from '../config';
+import { LIVE, type Look } from '../look';
 import { valueAt } from '../scoring';
 import type { Frame, Measure, MeterReading } from '../types';
 import { chartY, liveValue, METER_PAD, placeMarkers, runs } from './markers';
@@ -89,6 +83,7 @@ export function drawChart(
   frames: Frame[],
   now: number,
   small: boolean,
+  look: Look = LIVE,
 ): void {
   begin(ctx, w, h);
   // Words never share space with the plot, so the line cannot cross them. The large pitch chart
@@ -98,9 +93,9 @@ export function drawChart(
   const right = columns ? w - Math.ceil(ctx.measureText('Baritone').width) - GUTTER_GAP : w;
   const top = columns ? PLOT_INSET : WORD_ROW;
   const bottom = h - top;
-  const y = (value: number): number => top + chartY(measure, value, bottom - top);
+  const y = (value: number): number => top + chartY(measure, value, bottom - top, look);
 
-  const [from, to] = ANDROGYNOUS_SCORES.map((score) => y(valueAt(measure, score)));
+  const [from, to] = look.ANDROGYNOUS_SCORES.map((score) => y(valueAt(measure, score, look)));
   ctx.save();
   ctx.beginPath();
   ctx.roundRect(left, top, right - left, bottom - top, PLOT_RADIUS);
@@ -121,7 +116,7 @@ export function drawChart(
     ctx.fillText(ZONE_NAMES[2], 0, (top + to) / 2);
     ctx.fillText(ZONE_NAMES[1], 0, (to + from) / 2);
     ctx.fillText(ZONE_NAMES[0], 0, (from + bottom) / 2);
-    const edges = [CHART_PITCH_HZ[0], ...Object.values(SUB_RANGE_FROM_HZ), CHART_PITCH_HZ[1]];
+    const edges = [look.CHART_PITCH_HZ[0], ...Object.values(look.SUB_RANGE_FROM_HZ), look.CHART_PITCH_HZ[1]];
     ['Bass', 'Baritone', 'Tenor', 'Alto', 'Soprano'].forEach((name, i) => {
       ctx.fillStyle = COLORS.edge;
       if (i) ctx.fillRect(right, y(edges[i]) - 0.5, w - right, 1);
@@ -135,8 +130,8 @@ export function drawChart(
 
   const radius = small ? 5 : 7;
   const end = right - radius - 3;
-  const x = (t: number): number => end - ((now - t) / CHART_SECONDS) * (end - left);
-  const split = runs(frames, measure, now - CHART_SECONDS, now);
+  const x = (t: number): number => end - ((now - t) / look.CHART_SECONDS) * (end - left);
+  const split = runs(frames, measure, now - look.CHART_SECONDS, now, look);
   const width = small ? 2 : 2.5;
   ctx.strokeStyle = ctx.fillStyle = COLORS.voice;
   ctx.lineWidth = width;
@@ -151,16 +146,22 @@ export function drawChart(
       ctx.stroke();
     }
   }
-  const live = liveValue(split, now);
+  const live = liveValue(split, now, look);
   // The heart keeps its place through a short silence; only its line scrolls on.
   if (live) heart(ctx, end, y(live.value), radius);
   ctx.restore();
 }
 
-export function drawMeter(ctx: CanvasRenderingContext2D, w: number, h: number, reading: MeterReading): void {
+export function drawMeter(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  reading: MeterReading,
+  look: Look = LIVE,
+): void {
   begin(ctx, w, h);
   const x = (score: number): number => METER_PAD + (score / 100) * (w - 2 * METER_PAD);
-  const [from, to] = ANDROGYNOUS_SCORES;
+  const [from, to] = look.ANDROGYNOUS_SCORES;
 
   ctx.save();
   ctx.beginPath();

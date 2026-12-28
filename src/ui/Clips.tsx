@@ -3,11 +3,14 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { ClipDetails } from '../clips/recording';
 import { loadWav } from '../clips/store';
 import { CLIP_NEAR_PX, CLIP_NOTE_MAX_LENGTH } from '../config';
+import { lookOf } from '../look';
 import type { Measure } from '../types';
 import { saveFiles } from './save';
 import { describe, NAMES, ZONE_WORDS } from './words';
 
 const MEASURES: Measure[] = ['pitch', 'resonance', 'intonation', 'weight'];
+
+export const EARLIER = 'Measured with an earlier version';
 
 export const minutes = (seconds: number): string =>
   `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
@@ -48,6 +51,7 @@ interface RowProps {
 
 function Row({ clip, scroller, onPlay, onNote, onDelete }: RowProps) {
   const [row, sound] = useNearSound(clip.id, scroller);
+  const { look, earlier } = lookOf(clip.config);
   const date = new Date(clip.recordedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
   const dateId = `clip-date-${clip.id}`;
   return (
@@ -56,6 +60,7 @@ function Row({ clip, scroller, onPlay, onNote, onDelete }: RowProps) {
       <p>
         {minutes(clip.seconds)} · {clip.zone ? ZONE_WORDS[clip.zone] : 'No reading'}
       </p>
+      {earlier && <p className="notice">{EARLIER}</p>}
       <dl>
         {MEASURES.map((measure) => {
           const value = clip.averages[measure];
@@ -65,7 +70,7 @@ function Row({ clip, scroller, onPlay, onNote, onDelete }: RowProps) {
                 {NAMES[measure]}
                 {measure === 'weight' && ' (estimate)'}
               </dt>
-              <dd>{value === null ? 'no reading' : describe(measure, value, true).join(', ')}</dd>
+              <dd>{value === null ? 'no reading' : describe(measure, value, true, look).join(', ')}</dd>
             </div>
           );
         })}

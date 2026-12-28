@@ -1,10 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { CHART_SECONDS, FONT_WAIT_MS, PRESS_DEBOUNCE_MS, RESONANCE_MIN_SAMPLE_RATE, TEXT_REFRESH_MS } from '../config';
+import { FONT_WAIT_MS, PRESS_DEBOUNCE_MS, TEXT_REFRESH_MS } from '../config';
+import { LIVE, lookOf, type Look } from '../look';
 import { zoneOf } from '../scoring';
 import type { Frame, Measure, MeterReading, MicError, StopReason } from '../types';
 import type { Probe } from './debug';
-import { Clips, minutes } from './Clips';
+import { Clips, EARLIER, minutes } from './Clips';
 import { drawChart, drawMeter, FONT_FAMILY, METER_HEIGHT } from './draw';
 import { liveValue, runs } from './markers';
 import { useClips } from './useClips';
@@ -110,14 +111,15 @@ interface Drawing {
   live: boolean;
   state: AppState['kind'];
   ready: boolean;
+  look: Look;
 }
 
-function Chart({ measure, small = false, frames, ...canvas }: Drawing & { measure: Measure; small?: boolean }) {
+function Chart({ measure, small = false, frames, look, ...canvas }: Drawing & { measure: Measure; small?: boolean }) {
   const id = useId();
   const now = frames[frames.length - 1]?.t ?? 0;
   // The same value the chart's heart shows.
-  const current = liveValue(runs(frames, measure, now - CHART_SECONDS, now), now);
-  const [value, word] = current ? describe(measure, current.value, small) : [frames.length ? 'no reading' : '', ''];
+  const current = liveValue(runs(frames, measure, now - look.CHART_SECONDS, now, look), now, look);
+  const [value, word] = current ? describe(measure, current.value, small, look) : [frames.length ? 'no reading' : '', ''];
   const text = word ? `${value}, ${word}` : value;
   const name = small && measure === 'weight' ? 'Weight' : NAMES[measure];
   return (
@@ -141,7 +143,7 @@ function Chart({ measure, small = false, frames, ...canvas }: Drawing & { measur
           {...canvas}
           source={frames}
           label={`${name} chart: ${text || 'no reading yet'}`}
-          draw={(ctx, w, h) => drawChart(ctx, w, h, measure, frames, frames[frames.length - 1]?.t ?? 0, small)}
+          draw={(ctx, w, h) => drawChart(ctx, w, h, measure, frames, frames[frames.length - 1]?.t ?? 0, small, look)}
         />
       </div>
     </section>
@@ -178,9 +180,9 @@ function DebugPanel({ probe, state }: { probe: Probe; state: AppState['kind'] })
 
 const timeOfDay = (ms: number): string => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
-function meterLabel({ zone, markers }: MeterReading): string {
+function meterLabel({ zone, markers }: MeterReading, look: Look): string {
   if (!zone) return 'Meter: no reading yet';
-  const each = (Object.keys(markers) as Measure[]).map((m) => `${NAMES[m]} ${ZONE_WORDS[zoneOf(markers[m]!)]}`);
+  const each = (Object.keys(markers) as Measure[]).map((m) => `${NAMES[m]} ${ZONE_WORDS[zoneOf(markers[m]!, look)]}`);
   return `Meter: ${ZONE_WORDS[zone]}. ${each.join(', ')}`;
 }
 
@@ -192,6 +194,7 @@ export function App() {
   const [listing, setListing] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const startButton = useRef<HTMLButtonElement>(null);
+  const playButton = useRef<HTMLButtonElement>(null);
   const [view, setView] = useState(savedView);
   const ready = useCanvasFont();
   const listening = state.kind === 'listening';
@@ -212,6 +215,7 @@ export function App() {
 
   // A replay stands in for the session: its stored readings go where the live ones went.
   const replayed = replay.clip;
+  const { look, earlier } = replayed ? lookOf(replayed.config) : { look: LIVE, earlier: false };
   const { frames, reading } = replayed ? replay : voice;
   const { zone, status } = reading.current;
   const stopped = !replayed && state.kind === 'stopped' && state.reason !== 'user' ? STOPPED[state.reason] : null;
@@ -220,11 +224,11 @@ export function App() {
   let isWord = false;
   if (state.kind === 'error' && !replayed) headline = ERRORS[state.error];
   else if (zone) [headline, isWord] = [ZONE_WORDS[zone], true];
-  else if (replayed) headline = replayed.micSampleRate < RESONANCE_MIN_SAMPLE_RATE ? LOW_QUALITY : KEEP_TALKING;
+  else if (replayed) headline = replayed.micSampleRate < look.RESONANCE_MIN_SAMPLE_RATE ? LOW_QUALITY : KEEP_TALKING;
   else if (listening) headline = lowQuality ? LOW_QUALITY : KEEP_TALKING;
   else headline = stopped ?? IDLE;
 
-  const drawing = { frames: frames.current, live: listening || replay.playing, state: state.kind, ready };
+  const drawing = { frames: frames.current, live: listening || replay.playing, state: state.kind, ready, look };
   const chart = (measure: Measure, small = false) => (
     <Chart key={`${view}-${measure}`} measure={measure} small={small} {...drawing} />
   );
@@ -284,7 +288,7 @@ export function App() {
             </div>
             {replayed ? (
               <div className="controls">
-                <button type="button" className="go" onClick={replay.toggle} autoFocus>
+                <button ref={playButton} type="button" className="go" onClick={replay.toggle}>
                   {replay.playing ? 'Pause' : 'Play'}
                 </button>
                 <button
@@ -329,15 +333,15 @@ export function App() {
             )}
           </div>
           <p className="notice" role="status">
-            {(!listing && clips.notice) || (isWord && stopped)}
+            {(!listing && clips.notice) || (earlier && EARLIER) || (isWord && stopped)}
           </p>
           <div className="plot" style={{ height: METER_HEIGHT }}>
             <Canvas
               {...drawing}
               source={frames.current}
-              label={meterLabel(reading.current)}
+              label={meterLabel(reading.current, look)}
               draw={(ctx, w, h) => {
-                drawMeter(ctx, w, h, reading.current);
+                drawMeter(ctx, w, h, reading.current, look);
                 if (listening) probe?.drew(frames.current[frames.current.length - 1]?.t);
               }}
             />
@@ -363,6 +367,8 @@ export function App() {
           onPlay={(clip, sound) => {
             replay.open(clip, sound);
             setListing(false);
+            // A frame later: after a click, Safari refuses focus until the closed list has left the screen.
+            requestAnimationFrame(() => playButton.current?.focus());
           }}
           onNote={clips.setNote}
           onDelete={clips.remove}

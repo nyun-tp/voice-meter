@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, type Download, type Locator, type Page } from '@playwright/test';
+import { encodeWav } from '../src/clips/recording';
+import * as config from '../src/config';
 import { CLIP_MAX_SECONDS, PRESS_DEBOUNCE_MS } from '../src/config';
 import { button, hide, LANDSCAPE, listen, meter, PHONE, read, test, word } from './page';
 
@@ -744,3 +746,114 @@ test('a notice does not make Pitch focus scroll at 320x664', async ({ page }) =>
   await meter(page).getByRole('status').evaluate((el, text) => (el.textContent = text), NOT_SAVED);
   expect(await hidden()).toBeLessThanOrEqual(1);
 });
+
+// Scales unlike any the app has had, so that this holds after the live ones change.
+const OTHER = {
+  ...config,
+  SCORE_POINTS: {
+    pitch: [[100, 0], [150, 40], [180, 60], [260, 100]],
+    resonance: [[1200, 0], [1500, 100]],
+    intonation: [[0, 0], [2, 100]],
+    weight: [[-40, 100], [-20, 0]],
+  },
+  SUB_RANGE_FROM_HZ: { baritone: 90, tenor: 110, alto: 130, soprano: 190 },
+};
+
+/** Puts a clip with these stored scales straight into the database, then loads the page afresh. */
+async function plant(page: Page, stored: unknown): Promise<void> {
+  const values = { pitch: 200, resonance: 1180, intonation: 3, weight: -23 };
+  const reading = { status: 'live', position: 80, zone: 'feminine', markers: { pitch: 80, resonance: 80 } };
+  const frames = Array.from({ length: 80 }, (_, i) => ({ t: 0.025 * (i + 1), voiced: true, ...values }));
+  const details = {
+    id: 'planted',
+    recordedAt: Date.UTC(2026, 0, 2, 12),
+    seconds: 2,
+    sampleRate: 48000,
+    micSampleRate: 48000,
+    note: '',
+    zone: 'feminine',
+    averages: values,
+    about: '',
+    frames,
+    readings: frames.map(() => reading),
+    config: stored,
+  };
+  const wav = [...new Uint8Array(encodeWav([new Float32Array(96000)], 48000))];
+  await page.goto('./');
+  await expect(button(page, 'Start')).toBeVisible();
+  await page.evaluate(
+    async ([details, wav]) => {
+      const db = await new Promise<IDBDatabase>((done) => {
+        const request = indexedDB.open('voice-meter', 1);
+        request.onupgradeneeded = () =>
+          ['details', 'audio'].forEach((name) => request.result.createObjectStore(name, { keyPath: 'id' }));
+        request.onsuccess = () => done(request.result);
+      });
+      const tx = db.transaction(['details', 'audio'], 'readwrite');
+      tx.objectStore('details').put(details);
+      tx.objectStore('audio').put({ id: (details as { id: string }).id, wav: new Uint8Array(wav as number[]).buffer });
+      await new Promise((done) => (tx.oncomplete = done));
+      db.close();
+    },
+    [details, wav] as const,
+  );
+  await page.reload();
+}
+
+const EARLIER = 'Measured with an earlier version';
+const chart = (page: Page, name: string) => page.getByRole('img', { name: new RegExp(`^${name} chart`) });
+const replayed = (page: Page) => page.getByRole('region', { name: /^Clip from/ });
+
+test('a clip recorded with other scales keeps its words, and says so', async ({ page }) => {
+  await plant(page, OTHER);
+  await clips(page).click();
+  await expect(items(page)).toContainText(EARLIER);
+  await expect(items(page)).toContainText(/Pitch\s*200 Hz, soprano range/);
+  await expect(items(page)).toContainText(/Resonance\s*1180 Hz, dark/);
+  await expect(items(page)).toContainText(/Intonation\s*3 semitones, melodic/);
+  await expect(items(page)).toContainText(/Vocal weight \(estimate\)\s*-23 dB, heavy/);
+  await button(dialog(page), 'Play').click();
+  await expect(replayed(page)).toContainText(EARLIER);
+  await expect(button(page, 'Play')).toBeVisible({ timeout: 8000 });
+  await expect(chart(page, 'Pitch')).toHaveAccessibleName('Pitch chart: 200 Hz, soprano range');
+  await expect(chart(page, 'Resonance')).toHaveAccessibleName('Resonance chart: 1180 Hz spacing, dark');
+  await expect(chart(page, 'Intonation')).toHaveAccessibleName('Intonation chart: 3 semitones, melodic');
+  await expect(chart(page, 'Vocal weight')).toHaveAccessibleName('Vocal weight chart: -23 dB, heavy');
+  // The live view keeps its own scales.
+  await button(page, 'Start').click();
+  await expect(word(page)).toHaveText('Feminine', { timeout: 5000 });
+  await expect(meter(page)).not.toContainText(EARLIER);
+  await expect(chart(page, 'Resonance')).toHaveAccessibleName(/bright$/);
+});
+
+test('a clip recorded with the live scales says nothing about versions', async ({ page }) => {
+  await plant(page, config);
+  await clips(page).click();
+  await expect(items(page)).toContainText(/Resonance\s*1180 Hz, bright/);
+  await expect(items(page)).not.toContainText(EARLIER);
+  await button(dialog(page), 'Play').click();
+  await expect(replayed(page)).toBeVisible();
+  await expect(replayed(page)).not.toContainText(EARLIER);
+});
+
+for (const [how, broken] of [
+  ['no', undefined],
+  ['a broken', { SCORE_POINTS: { pitch: 'x' } }],
+] as const) {
+  test(`a clip with ${how} stored config still opens, replays and can be deleted`, async ({ page }) => {
+    await plant(page, broken);
+    await clips(page).click();
+    await expect(items(page)).toContainText(EARLIER);
+    await expect(items(page)).toContainText(/Resonance\s*1180 Hz, bright/);
+    await button(dialog(page), 'Play').click();
+    await expect(replayed(page)).toContainText(EARLIER);
+    await expect(button(page, 'Play')).toBeVisible({ timeout: 8000 });
+    await expect(chart(page, 'Resonance')).toHaveAccessibleName('Resonance chart: 1180 Hz spacing, bright');
+    await button(page, 'Close').click();
+    await clips(page).click();
+    page.once('dialog', (d) => void d.accept());
+    await button(dialog(page), 'Delete').click();
+    await expect(items(page)).toHaveCount(0);
+    expect(await stored(page)).toEqual({ details: [], sound: [] });
+  });
+}

@@ -14,13 +14,13 @@ describe('score', () => {
 
 describe('zoneOf', () => {
   it('places zone edges', () => {
-    expect([39.9, 40, 60, 60.1].map(zoneOf)).toEqual(['masculine', 'androgynous', 'androgynous', 'feminine']);
+    expect([39.9, 40, 60, 60.1].map((s) => zoneOf(s))).toEqual(['masculine', 'androgynous', 'androgynous', 'feminine']);
   });
 });
 
 describe('subRange', () => {
   it('places sub-range edges', () => {
-    expect([99, 100, 125, 160, 210].map(subRange)).toEqual(['bass', 'baritone', 'tenor', 'alto', 'soprano']);
+    expect([99, 100, 125, 160, 210].map((hz) => subRange(hz))).toEqual(['bass', 'baritone', 'tenor', 'alto', 'soprano']);
   });
 });
 
