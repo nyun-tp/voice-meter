@@ -51,6 +51,16 @@ describe('Meter', () => {
     });
   });
 
+  it.each([
+    ['pitch', { pitch: 235 }, 40],
+    ['resonance', { resonance: 1230 }, 40],
+    ['intonation', { intonation: 11 }, 10],
+    ['weight', { weight: -26 }, 10],
+  ])('gives %s its own share', (_measure, values, expected) => {
+    const low = { pitch: 85, resonance: 950, intonation: 1, weight: -10 };
+    expect(feed(new Meter(), 40, voiced({ ...low, ...values })).read().position).toBe(expected);
+  });
+
   it('shares out a missing measure', () => {
     const { position, markers } = feed(new Meter(), 40, voiced({ intonation: 11, weight: null })).read();
     expect(position).toBeCloseTo(500 / 9);
@@ -60,7 +70,8 @@ describe('Meter', () => {
   it('skips values that are not finite', () => {
     const meter = feed(new Meter(), 40);
     feed(meter, 1, voiced({ pitch: NaN, resonance: Infinity, weight: -Infinity, intonation: NaN }));
-    expect(meter.read().markers).toEqual({ pitch: 50, resonance: 50, weight: 50 });
+    expect(meter.read().markers).toEqual({ pitch: 50, resonance: 50, intonation: 50, weight: 50 });
+    expect(feed(new Meter(), 40, voiced({ intonation: NaN })).read().markers).not.toHaveProperty('intonation');
     expect(feed(new Meter(), 40, voiced({ resonance: NaN })).read()).toEqual(waiting);
   });
 
@@ -78,10 +89,20 @@ describe('Meter', () => {
     expect(feed(meter, 20, voiced({ pitch: 435 })).read().markers.pitch).toBe(50); // the mean Hz scores 100
   });
 
-  it('uses only the latest intonation', () => {
+  it('uses the latest intonation value, not an average', () => {
     const meter = feed(new Meter(), 40, voiced({ intonation: 1 }));
     expect(feed(meter, 1, voiced({ intonation: 11 })).read().markers.intonation).toBe(100);
+    expect(feed(meter, 1, voiced({ intonation: NaN })).read().markers.intonation).toBe(100);
+    expect(feed(meter, 118, voiced({ intonation: null })).read().markers.intonation).toBe(100);
     expect(feed(meter, 1, voiced({ intonation: null })).read().markers).not.toHaveProperty('intonation');
+  });
+
+  it('keeps intonation steady across a pause longer than its window', () => {
+    const meter = feed(new Meter(), 40);
+    const before = meter.read();
+    feed(meter, 240, unvoiced); // 6 s
+    for (let i = 0; i < 39; i++) expect(feed(meter, 1, voiced({ intonation: null })).read()).toEqual(before);
+    expect(feed(meter, 1, voiced({ intonation: 11 })).read().markers.intonation).toBe(100);
   });
 
   it('holds the reading after 0.3 s without speech', () => {

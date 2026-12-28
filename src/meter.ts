@@ -44,9 +44,9 @@ export class Meter {
     let sum = 0;
     let shares = 0;
     for (const measure of MEASURES) {
-      // Intonation already looks back over several seconds, so it is not averaged again.
-      const value =
-        measure === 'intonation' ? this.frames[this.frames.length - 1].intonation : mean(this.frames.map((f) => f[measure]));
+      // Intonation already looks back over several seconds, so take its latest value, which outlasts a pause.
+      const values = this.frames.map((f) => f[measure]);
+      const value = measure === 'intonation' ? (values.filter((v) => v !== null).pop() ?? null) : mean(values);
       if (value === null) continue;
       markers[measure] = value;
       sum += METER_SHARES[measure] * value;
