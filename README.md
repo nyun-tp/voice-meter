@@ -8,7 +8,9 @@ All analysis runs in your browser, and nothing is sent anywhere. Sound is kept o
 
 ## Clips
 
-While it listens, Record keeps up to a minute of sound together with the readings shown during it. After you tap Stop, Clips lists them: play one and the charts and meter move as they did live, add a note, delete it, or use Save file to get the sound (WAV) and the numbers (JSON).
+While it listens, Record keeps up to a minute of sound together with the readings shown during it. After you tap Stop, Clips lists them: play one and the charts and meter move as they did live, with the charts starting empty, add a note, delete it, or use Save file to get the sound (WAV) and the numbers (JSON).
+
+Closing or reloading the page loses a clip you are still recording; the browser may ask first, but do not count on it, least of all on a phone.
 
 Safari can erase a site's data after about a week without a visit, so use Save file for clips you want to keep.
 
@@ -39,6 +41,8 @@ Then open the address it prints, ending in `/voice-meter/`. This listens on this
     npm run phone
 
 This serves the same app over HTTPS to your local network. On a phone on the same Wi-Fi, open the `Network` address it prints, ending in `/voice-meter/`. The certificate is made on your computer, so the phone warns about it once; accept it to carry on. While it runs, anyone on that Wi-Fi can open the page, and so can anyone on another network your computer has joined, such as a VPN, so stop it when you are done.
+
+They can also ask it for files in the project folder, so don't keep saved clips there. In this mode it refuses `docs/`, `.superpowers/`, `.git/`, `.wav` files, saved clips' `voice-clip-*.json` and the usual secret files. Everything else in the folder can still be read, including a clip you have renamed to something else ending in `.json`.
 
 Clips are kept separately for each address: `localhost`, the phone address and a published page each have their own.
 

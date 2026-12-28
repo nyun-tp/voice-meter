@@ -6,18 +6,27 @@ import { deleteClip, listClips, saveClip, saveDetails } from '../clips/store';
 const TOO_SHORT = 'Clip too short to keep. Record at least 1 second.';
 const NOT_SAVED = "Couldn't save the clip. Storage may be full or turned off.";
 const NOT_DELETED = "Couldn't delete the clip.";
+const NOT_READ = "Couldn't read your clips.";
+const NOTE_NOT_SAVED = "Couldn't save the note.";
 
 export function useClips() {
   const [clips, setClips] = useState<ClipDetails[]>([]);
   const [notice, setNotice] = useState('');
   const persisted = useRef(false);
 
-  useEffect(() => {
-    listClips().then(setClips, () => {});
-  }, []);
+  /** Reads the list again: another tab may have changed it. */
+  const refresh = (): Promise<void> => listClips().then(setClips, () => setNotice(NOT_READ));
 
-  /** Takes what a finished recording gave: a clip, or null when too short. */
-  const add = (clip: Clip | null): void => {
+  useEffect(() => void refresh(), []);
+
+  /** Takes a finished recording: `build` gives a clip, or null when too short. */
+  const add = (build: () => Clip | null): void => {
+    let clip: Clip | null;
+    try {
+      clip = build();
+    } catch {
+      return setNotice(NOT_SAVED); // no room for the sound, say
+    }
     if (!clip) return setNotice(TOO_SHORT);
     if (!persisted.current) {
       persisted.current = true;
@@ -40,8 +49,13 @@ export function useClips() {
   const setNote = (clip: ClipDetails, note: string): void => {
     const next = { ...clip, note };
     setClips((all) => all.map((c) => (c.id === clip.id ? next : c)));
-    saveDetails(next).catch(() => setNotice(NOT_SAVED));
+    saveDetails(next).then(
+      (there) => {
+        if (!there) setClips((all) => all.filter((c) => c.id !== clip.id));
+      },
+      () => setNotice(NOTE_NOT_SAVED),
+    );
   };
 
-  return { clips, notice, clearNotice: () => setNotice(''), add, remove, setNote };
+  return { clips, notice, clearNotice: () => setNotice(''), refresh, add, remove, setNote };
 }

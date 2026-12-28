@@ -90,4 +90,5 @@ export const RESUME_WAIT_MS = 2000; // Start waits this long at most for audio t
 export const CLIP_MAX_SECONDS = 60; // recording finishes by itself
 export const CLIP_MIN_SECONDS = 1; // anything shorter is not kept
 export const CLIP_NOTE_MAX_LENGTH = 500;
+export const CLIP_NEAR_PX = 200; // a listed clip this close to the screen has its sound loaded
 export const DOWNLOAD_URL_LIFE_MS = 60_000; // Safari reads a download's blob URL after the click

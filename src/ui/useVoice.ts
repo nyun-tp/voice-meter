@@ -23,8 +23,8 @@ interface Session {
   recording?: Recording;
 }
 
-/** `onRecorded` gets every finished recording: a clip, or null when too short to keep. */
-export function useVoice(onRecorded: (clip: Clip | null) => void) {
+/** `onRecorded` gets every finished recording: `build` gives its clip, or null when too short to keep. */
+export function useVoice(onRecorded: (build: () => Clip | null) => void) {
   const [state, setState] = useState<AppState>({ kind: 'idle' });
   const [lowQuality, setLowQuality] = useState(false); // the mic's rate cannot carry resonance
   const [meter] = useState(() => new Meter());
@@ -39,7 +39,7 @@ export function useVoice(onRecorded: (clip: Clip | null) => void) {
     if (!done) return;
     run.recording = undefined;
     setRecording(false);
-    onRecorded(done.finish());
+    onRecorded(() => done.finish());
   };
 
   const record = (): void => {
@@ -53,10 +53,11 @@ export function useVoice(onRecorded: (clip: Clip | null) => void) {
   const end = (run: Session, next: AppState): void => {
     if (session.current !== run) return;
     session.current = null;
-    finishRecording(run); // what there is of it is kept
+    // The mic goes off first, so that nothing after it can leave it on.
     run.worker?.terminate();
     run.mic.stop();
     run.lock?.release();
+    finishRecording(run); // what there is of it is kept
     if (next.kind === 'stopped') probe?.stopped(next.reason);
     setState(next);
   };
@@ -134,6 +135,14 @@ export function useVoice(onRecorded: (clip: Clip | null) => void) {
   };
 
   const stop = (reason: StopReason = 'user'): void => session.current?.mic.stop(reason);
+
+  // A reload or a closed tab would lose an unfinished recording, so the browser is asked to check first.
+  useEffect(() => {
+    if (!recording) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [recording]);
 
   useEffect(() => {
     const hide = () => stop('hidden');

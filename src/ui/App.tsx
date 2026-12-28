@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { CHART_SECONDS, FONT_WAIT_MS, PRESS_DEBOUNCE_MS, RESONANCE_MIN_SAMPLE_RATE, TEXT_REFRESH_MS } from '../config';
 import { zoneOf } from '../scoring';
@@ -199,6 +199,14 @@ export function App() {
   const running = listening || state.kind === 'starting'; // Stop also cancels the permission prompt
   const [charts, scrolls] = useScrolls(view);
   const pressedAt = useRef(-Infinity);
+  // Record and Finish are one button with its own guard: Finish then a quick Stop must still stop.
+  const recordPressedAt = useRef(-Infinity);
+  // A recording that ends by itself turns Finish into Record under a finger already on its way.
+  const wasRecording = useRef(false);
+  useLayoutEffect(() => {
+    if (wasRecording.current && !voice.recording) recordPressedAt.current = performance.now();
+    wasRecording.current = voice.recording;
+  }, [voice.recording]);
   // Frames arrive in refs; the text catches up with them.
   useTicking(listening || replay.playing);
 
@@ -251,6 +259,7 @@ export function App() {
               } else {
                 start(); // first: the mic must be asked for inside the tap
                 replay.close();
+                setListing(false);
                 clips.clearNotice();
               }
             }}
@@ -293,6 +302,8 @@ export function App() {
                 type="button"
                 className={voice.recording ? 'recording' : undefined}
                 onClick={() => {
+                  if (performance.now() - recordPressedAt.current < PRESS_DEBOUNCE_MS) return;
+                  recordPressedAt.current = performance.now();
                   clips.clearNotice();
                   if (voice.recording) voice.finishRecording();
                   else voice.record();
@@ -308,7 +319,8 @@ export function App() {
                   type="button"
                   onClick={() => {
                     clips.clearNotice();
-                    setListing(true);
+                    // Opened once read, so that a late answer cannot undo what is typed into it.
+                    void clips.refresh().then(() => setListing(true));
                   }}
                 >
                   Clips ({clips.clips.length})

@@ -6,16 +6,26 @@ const STORES = ['details', 'audio'];
 
 let opening: Promise<IDBDatabase> | undefined;
 
+/** The next call opens a new connection. */
+const forget = (): void => void (opening = undefined);
+
 function open(): Promise<IDBDatabase> {
   if (opening) return opening;
   opening = new Promise((done, fail) => {
     const request = indexedDB.open(DATABASE, 1);
     request.onupgradeneeded = () => STORES.forEach((name) => request.result.createObjectStore(name, { keyPath: 'id' }));
-    request.onsuccess = () => done(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onclose = forget; // the browser dropped it
+      db.onversionchange = () => {
+        db.close(); // another tab is changing or deleting the database, and waits for this
+        forget();
+      };
+      done(db);
+    };
     request.onerror = () => fail(request.error);
   });
-  // A failure is not remembered: the next call tries again.
-  opening.catch(() => (opening = undefined));
+  opening.catch(forget);
   return opening;
 }
 
@@ -25,13 +35,20 @@ async function transact<T>(
   mode: IDBTransactionMode,
   work: (tx: IDBTransaction) => IDBRequest<T> | void,
 ): Promise<T> {
-  const db = await open();
-  return new Promise((done, fail) => {
-    const tx = db.transaction(stores, mode);
-    const request = work(tx);
-    tx.oncomplete = () => done(request?.result as T);
-    tx.onabort = () => fail(tx.error);
-  });
+  const run = (db: IDBDatabase): Promise<T> =>
+    new Promise((done, fail) => {
+      const tx = db.transaction(stores, mode); // throws InvalidStateError on a dead connection
+      const request = work(tx);
+      tx.oncomplete = () => done(request?.result as T);
+      tx.onabort = () => fail(tx.error);
+    });
+  try {
+    return await run(await open());
+  } catch (error) {
+    if ((error as Error | null)?.name !== 'InvalidStateError') throw error;
+    forget();
+    return run(await open()); // once
+  }
 }
 
 export async function listClips(): Promise<ClipDetails[]> {
@@ -45,8 +62,21 @@ export const saveClip = ({ details, wav }: Clip): Promise<void> =>
     tx.objectStore('audio').put({ id: details.id, wav });
   });
 
-export const saveDetails = (details: ClipDetails): Promise<unknown> =>
-  transact(['details'], 'readwrite', (tx) => tx.objectStore('details').put(details));
+/** Changes a clip that is still there, and says whether it was: another tab may have deleted it. */
+export const saveDetails = async (details: ClipDetails): Promise<boolean> =>
+  (await transact(['details'], 'readwrite', (tx) => {
+    const store = tx.objectStore('details');
+    const found = store.getKey(details.id);
+    found.onsuccess = () => {
+      if (found.result === undefined) return;
+      try {
+        store.put(details);
+      } catch {
+        tx.abort(); // or the transaction would commit nothing and count as saved
+      }
+    };
+    return found;
+  })) !== undefined;
 
 export const loadWav = async (id: string): Promise<ArrayBuffer> =>
   (await transact<{ wav: ArrayBuffer }>(['audio'], 'readonly', (tx) => tx.objectStore('audio').get(id))).wav;

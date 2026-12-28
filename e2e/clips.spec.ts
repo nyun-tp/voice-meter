@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, type Download, type Locator, type Page } from '@playwright/test';
-import { CLIP_MAX_SECONDS } from '../src/config';
+import { CLIP_MAX_SECONDS, PRESS_DEBOUNCE_MS } from '../src/config';
 import { button, hide, LANDSCAPE, listen, meter, PHONE, read, test, word } from './page';
 
 const finish = (page: Page) => page.getByRole('button', { name: /^Finish \d:\d\d$/ });
@@ -16,7 +16,10 @@ async function record(page: Page, ms = 1600): Promise<void> {
   await button(page, 'Record').click();
   await page.waitForTimeout(ms);
   await finish(page).click();
+  await pastDoubleTap(page);
 }
+
+const pastDoubleTap = (page: Page) => page.waitForTimeout(PRESS_DEBOUNCE_MS + 50);
 
 async function oneClip(page: Page, ms?: number): Promise<void> {
   await read(page);
@@ -94,11 +97,13 @@ test('without a tap on Record nothing is kept', async ({ page }) => {
 
 test('under a second is discarded and says so', async ({ page }) => {
   await read(page);
-  await record(page, 200);
+  await record(page, 600);
   await expect(meter(page)).toContainText(TOO_SHORT);
   await button(page, 'Record').click();
   await expect(meter(page)).not.toContainText(TOO_SHORT);
+  await page.waitForTimeout(600);
   await finish(page).click();
+  await pastDoubleTap(page);
   await button(page, 'Record').click();
   await button(page, 'Stop').click(); // ending the session says it too
   await expect(meter(page)).toContainText(TOO_SHORT);
@@ -121,9 +126,9 @@ for (const [how, end] of [
   });
 }
 
-test('recording finishes by itself at the time limit', async ({ page }) => {
-  // Each batch of sound arrives many times over, so a minute passes in seconds.
-  await page.addInitScript(() => {
+/** Each batch of sound arrives many times over, so a minute passes in seconds. */
+const fastSound = (page: Page) =>
+  page.addInitScript(() => {
     window.AudioWorkletNode = class extends AudioWorkletNode {
       constructor(context: BaseAudioContext, name: string) {
         super(context, name);
@@ -140,6 +145,9 @@ test('recording finishes by itself at the time limit', async ({ page }) => {
       }
     };
   });
+
+test('recording finishes by itself at the time limit', async ({ page }) => {
+  await fastSound(page);
   await listen(page);
   await button(page, 'Record').click();
   await expect(button(page, 'Record')).toBeVisible({ timeout: 15_000 });
@@ -277,7 +285,8 @@ test('Delete asks once; cancel keeps the clip, yes removes sound and numbers', a
     void d.dismiss();
   });
   await button(dialog(page), 'Delete').click();
-  expect(asked).toEqual(['Delete this clip? Its sound and numbers cannot be brought back.']);
+  const date = await items(page).getByRole('heading').textContent();
+  expect(asked).toEqual([`Delete the clip from ${date}? Its sound and numbers cannot be brought back.`]);
   await expect(items(page)).toHaveCount(1);
   expect((await stored(page)).sound).toHaveLength(1);
   page.once('dialog', (d) => void d.accept());
@@ -450,3 +459,288 @@ for (const [label, size] of [
     expect(replaying - height).toBeLessThanOrEqual(label === '320 wide' || label === '844x390' ? 20 : 0);
   });
 }
+
+test('a double tap on Record keeps recording, and on Finish starts nothing', async ({ page }) => {
+  await read(page);
+  await button(page, 'Record').dblclick();
+  await expect(finish(page)).toBeVisible();
+  await expect(meter(page)).not.toContainText(TOO_SHORT);
+  await page.waitForTimeout(1500);
+  await finish(page).dblclick();
+  await expect(button(page, 'Record')).toBeVisible();
+  await expect(finish(page)).toHaveCount(0);
+  await button(page, 'Stop').click();
+  await expect(clips(page)).toHaveText('Clips (1)');
+});
+
+test('Finish then a quick Stop still stops', async ({ page }) => {
+  await read(page);
+  await button(page, 'Record').click();
+  await page.waitForTimeout(1500);
+  await finish(page).click();
+  await button(page, 'Stop').click();
+  await expect(button(page, 'Start')).toBeVisible();
+});
+
+test('a tap just after the time limit does not start another recording', async ({ page }) => {
+  await fastSound(page);
+  await listen(page);
+  await button(page, 'Record').click();
+  // Pressed in the page, in the same moment the button turns back.
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        const meter = document.querySelector('.meter')!;
+        new MutationObserver((_, observer) => {
+          const record = [...meter.querySelectorAll('button')].find((b) => b.textContent === 'Record');
+          if (!record) return;
+          observer.disconnect();
+          setTimeout(() => {
+            record.click();
+            done();
+          }, 100);
+        }).observe(meter, { subtree: true, childList: true, characterData: true });
+      }),
+  );
+  await page.waitForTimeout(300);
+  // Looked at once: waiting would outlast a second recording, which finishes by itself too.
+  expect(await finish(page).count()).toBe(0);
+});
+
+test('a note typed in another tab does not bring a deleted clip back', async ({ page, context }) => {
+  await oneClip(page);
+  const other = await context.newPage();
+  await other.goto('./');
+  await clips(other).click();
+  await expect(items(other)).toHaveCount(1);
+  await clips(page).click();
+  page.once('dialog', (d) => void d.accept());
+  await button(dialog(page), 'Delete').click();
+  await expect(items(page)).toHaveCount(0);
+  await dialog(other).getByRole('textbox', { name: 'Note' }).fill('still here?');
+  await expect(items(other)).toHaveCount(0);
+  expect(await stored(page)).toEqual({ details: [], sound: [] });
+});
+
+test('opening the list reads it again', async ({ page, context }) => {
+  await oneClip(page);
+  const other = await context.newPage();
+  await other.goto('./');
+  await expect(clips(other)).toHaveText('Clips (1)');
+  await clips(page).click();
+  page.once('dialog', (d) => void d.accept());
+  await button(dialog(page), 'Delete').click();
+  await expect(items(page)).toHaveCount(0);
+  await clips(other).click();
+  await expect(dialog(other)).toContainText('No clips');
+});
+
+/** Keeps hold of the app's database connections, so a test can cut them. */
+const connections = (page: Page) =>
+  page.addInitScript(() => {
+    const open = IDBFactory.prototype.open;
+    const made: IDBDatabase[] = [];
+    Object.assign(window, { made });
+    IDBFactory.prototype.open = function (name, version) {
+      const request = open.call(this, name, version);
+      if (version) request.addEventListener('success', () => made.push(request.result));
+      return request;
+    };
+  });
+
+test('saving goes on after the database connection has died', async ({ page }) => {
+  await connections(page);
+  await read(page);
+  await record(page);
+  await page.evaluate(() => (window as any).made.forEach((db: IDBDatabase) => db.close()));
+  await record(page);
+  await button(page, 'Stop').click();
+  await expect(clips(page)).toHaveText('Clips (2)');
+  await expect(meter(page)).not.toContainText(NOT_SAVED);
+});
+
+test('another tab changing the database is not held up, and saving goes on', async ({ page }) => {
+  await read(page);
+  await record(page);
+  const deleted = await page.evaluate(
+    () =>
+      new Promise<string>((done) => {
+        const request = indexedDB.deleteDatabase('voice-meter');
+        request.onsuccess = () => done('deleted');
+        request.onblocked = () => done('blocked');
+      }),
+  );
+  expect(deleted).toBe('deleted');
+  await record(page);
+  await button(page, 'Stop').click();
+  expect((await stored(page)).sound).toHaveLength(1);
+});
+
+test('leaving is questioned only while recording', async ({ page }) => {
+  const asks = () => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+  await read(page);
+  expect(await asks()).toBe(false);
+  await button(page, 'Record').click();
+  await expect(finish(page)).toBeVisible();
+  expect(await asks()).toBe(true);
+  await page.waitForTimeout(600);
+  await finish(page).click();
+  await expect(button(page, 'Record')).toBeVisible();
+  expect(await asks()).toBe(false);
+});
+
+/** `count` copies of the one stored clip, each a second older than the last. */
+const multiply = (page: Page, count: number) =>
+  page.evaluate(async (count) => {
+    const db = await new Promise<IDBDatabase>((done) => {
+      const request = indexedDB.open('voice-meter');
+      request.onsuccess = () => done(request.result);
+    });
+    const first = (name: string) =>
+      new Promise<any>((done) => {
+        const request = db.transaction(name).objectStore(name).getAll();
+        request.onsuccess = () => done(request.result[0]);
+      });
+    const [details, audio] = [await first('details'), await first('audio')];
+    const tx = db.transaction(['details', 'audio'], 'readwrite');
+    for (let i = 1; i < count; i++) {
+      tx.objectStore('details').put({ ...details, id: `copy-${i}`, recordedAt: details.recordedAt - 1000 * i });
+      tx.objectStore('audio').put({ ...audio, id: `copy-${i}` });
+    }
+    await new Promise((done) => (tx.oncomplete = done));
+    db.close();
+  }, count);
+
+test('only the clips near the screen have their sound loaded', async ({ page }) => {
+  await oneClip(page);
+  await multiply(page, 40);
+  await page.reload();
+  await clips(page).click();
+  await expect(items(page)).toHaveCount(40);
+  const plays = dialog(page).getByRole('button', { name: 'Play', exact: true });
+  const loaded = () => plays.evaluateAll((all) => all.filter((b) => !(b as HTMLButtonElement).disabled).length);
+  await expect(plays.first()).toBeEnabled();
+  await page.waitForTimeout(500);
+  expect(await loaded()).toBeLessThanOrEqual(8);
+  await expect(plays.last()).toBeDisabled();
+  await items(page).last().scrollIntoViewIfNeeded();
+  await expect(plays.last()).toBeEnabled();
+  await expect(plays.first()).toBeDisabled();
+  expect(await loaded()).toBeLessThanOrEqual(8);
+  // Delete needs no sound. Pressed without scrolling there, so none gets loaded.
+  await expect(plays.first()).toBeDisabled();
+  page.once('dialog', (d) => void d.accept());
+  await dialog(page).getByRole('button', { name: 'Delete', exact: true }).first().dispatchEvent('click');
+  await expect(items(page)).toHaveCount(39);
+  expect((await stored(page)).sound).toHaveLength(39);
+});
+
+test('a clip that cannot be built still leaves the mic and worker off', async ({ page }) => {
+  await page.addInitScript(() => {
+    const seen = { tracks: [] as MediaStreamTrack[], workers: 0 };
+    Object.assign(window, { seen });
+    const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (constraints) => {
+      const stream = await open(constraints);
+      seen.tracks.push(...stream.getTracks());
+      return stream;
+    };
+    window.Worker = class extends Worker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        seen.workers++;
+      }
+      terminate(): void {
+        seen.workers--;
+        super.terminate();
+      }
+    };
+    DataView.prototype.setInt16 = () => {
+      throw new RangeError('no room');
+    };
+  });
+  await read(page);
+  await button(page, 'Record').click();
+  await page.waitForTimeout(1500);
+  await button(page, 'Stop').click();
+  await expect(button(page, 'Start')).toBeVisible();
+  await expect(meter(page)).toContainText(NOT_SAVED);
+  expect(
+    await page.evaluate(() => {
+      const { tracks, workers } = (window as any).seen;
+      return [tracks.filter((t: MediaStreamTrack) => t.readyState === 'live').length, workers];
+    }),
+  ).toEqual([0, 0]);
+});
+
+test('a list that cannot be read says so', async ({ page }) => {
+  await page.addInitScript(() => {
+    IDBFactory.prototype.open = () => {
+      throw new DOMException('off', 'SecurityError');
+    };
+  });
+  await page.goto('./');
+  await expect(meter(page)).toContainText("Couldn't read your clips.");
+});
+
+test('a note that cannot be saved says so', async ({ page }) => {
+  await oneClip(page);
+  await clips(page).click();
+  await page.evaluate(() => {
+    IDBObjectStore.prototype.put = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+  });
+  await dialog(page).getByRole('textbox', { name: 'Note' }).fill('x');
+  await expect(dialog(page)).toContainText("Couldn't save the note.");
+});
+
+test('a clip\'s controls are described by its date, and Delete leaves focus on Close', async ({ page }) => {
+  await oneClip(page);
+  await multiply(page, 2);
+  await page.reload();
+  await clips(page).click();
+  const first = items(page).first();
+  const date = (await first.getByRole('heading').textContent())!;
+  for (const control of [...['Play', 'Save file', 'Delete'].map((n) => button(dialog(page), n).first()), first.getByRole('textbox')]) {
+    await expect(control).toHaveAccessibleDescription(date);
+  }
+  page.once('dialog', (d) => void d.accept());
+  await first.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(items(page)).toHaveCount(1);
+  await expect(button(dialog(page), 'Close')).toBeFocused();
+});
+
+for (const [label, size] of [
+  ['320 wide', { width: 320, height: 664 }],
+  ['844x390', LANDSCAPE],
+] as const) {
+  test(`the longest word does not reach the replay buttons at ${label}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await oneClip(page);
+    await clips(page).click();
+    await button(dialog(page), 'Play').click();
+    await button(page, 'Pause').click();
+    const gap = await page.evaluate(() => {
+      const headline = document.querySelector('.meter [aria-live]')!;
+      headline.textContent = 'Androgynous';
+      const range = document.createRange();
+      range.selectNodeContents(headline);
+      return document.querySelector('.controls')!.getBoundingClientRect().left - range.getBoundingClientRect().right;
+    });
+    expect(gap).toBeGreaterThanOrEqual(6);
+  });
+}
+
+test('a notice does not make Pitch focus scroll at 320x664', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 664 });
+  await read(page);
+  await button(page, 'Pitch focus').click();
+  await record(page, 600);
+  await expect(meter(page)).toContainText(TOO_SHORT);
+  const hidden = () => page.getByRole('main').evaluate((el) => el.scrollHeight - el.clientHeight);
+  expect(await hidden()).toBeLessThanOrEqual(1);
+  // The longest of the notices.
+  await meter(page).getByRole('status').evaluate((el, text) => (el.textContent = text), NOT_SAVED);
+  expect(await hidden()).toBeLessThanOrEqual(1);
+});

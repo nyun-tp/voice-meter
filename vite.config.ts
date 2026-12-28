@@ -23,7 +23,13 @@ export default defineConfig(async ({ mode }) => {
   return {
     base: '/voice-meter/',
     plugins: [react(), contentSecurityPolicy, phone && (await import('@vitejs/plugin-basic-ssl')).default()],
-    server: { host: phone }, // otherwise localhost only
+    server: {
+      host: phone, // otherwise localhost only
+      // Others on the network can ask for files, so keep these from them. A list replaces Vite's own, repeated first.
+      fs: phone
+        ? { deny: ['.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**', '**/.superpowers/**', '**/docs/**', '*.wav', 'voice-clip-*.json'] }
+        : {},
+    },
     // Only the worker imports these, so Vite would find them at the first Start and reload the page under it.
     optimizeDeps: { include: ['fft.js', 'pitchy'] },
   };
