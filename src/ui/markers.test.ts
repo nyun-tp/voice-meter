@@ -1,0 +1,149 @@
+import { describe, expect, it } from 'vitest';
+import { PITCH_STEP_S } from '../config';
+import { score } from '../scoring';
+import type { Frame, Measure } from '../types';
+import { chartY, liveValue, METER_PAD, placeMarkers, runs } from './markers';
+
+const LABEL_WIDTHS: Record<Measure, number> = { pitch: 34, resonance: 60, intonation: 60, weight: 40 };
+const labelWidth = (m: Measure): number => LABEL_WIDTHS[m];
+const marks = (pitch: number, resonance: number, intonation: number, weight: number) => ({
+  pitch,
+  resonance,
+  intonation,
+  weight,
+});
+
+const CASES = [214, 740].flatMap((width) =>
+  [
+    marks(50, 50, 50, 50),
+    marks(0, 0, 0, 0),
+    marks(100, 100, 100, 100),
+    marks(72, 30, 72, 45),
+    marks(50, 51, 52, 53),
+  ].map((scores) => ({ width, scores, name: `${width} px, ${Object.values(scores).join('/')}` })),
+);
+
+describe('placeMarkers', () => {
+  it.each(CASES)('never overlaps labels in the same row ($name)', ({ width, scores }) => {
+    const placed = placeMarkers(scores, width, labelWidth);
+    expect(placed).toHaveLength(4);
+    for (const a of placed) {
+      for (const b of placed) {
+        if (a === b || a.labelRow !== b.labelRow) continue;
+        const gap = Math.abs(a.labelX - b.labelX) - (labelWidth(a.measure) + labelWidth(b.measure)) / 2;
+        expect(gap).toBeGreaterThanOrEqual(8 - 1e-9);
+      }
+    }
+  });
+
+  it.each(CASES)('keeps labels inside the canvas ($name)', ({ width, scores }) => {
+    for (const { measure, labelX } of placeMarkers(scores, width, labelWidth)) {
+      expect(labelX - labelWidth(measure) / 2).toBeGreaterThanOrEqual(0);
+      expect(labelX + labelWidth(measure) / 2).toBeLessThanOrEqual(width);
+    }
+  });
+
+  it.each(CASES)('keeps dots at their true position ($name)', ({ width, scores }) => {
+    for (const { measure, dotX } of placeMarkers(scores, width, labelWidth)) {
+      expect(dotX).toBeCloseTo(METER_PAD + (scores[measure] / 100) * (width - 2 * METER_PAD));
+    }
+  });
+
+  it.each(CASES)('stacks dots closer than 8 px ($name)', ({ width, scores }) => {
+    const placed = placeMarkers(scores, width, labelWidth);
+    for (const a of placed) {
+      for (const b of placed) {
+        if (a !== b && Math.abs(a.dotX - b.dotX) < 8) expect(a.dotRow).not.toBe(b.dotRow);
+      }
+    }
+  });
+
+  it('leaves dots that are apart in the first row', () => {
+    expect(placeMarkers(marks(10, 40, 70, 100), 214, labelWidth).map((p) => p.dotRow)).toEqual([0, 0, 0, 0]);
+  });
+
+  it('places only the measures that are ready', () => {
+    expect(placeMarkers({ pitch: 20 }, 214, labelWidth).map((p) => p.measure)).toEqual(['pitch']);
+    expect(placeMarkers({}, 214, labelWidth)).toEqual([]);
+  });
+});
+
+describe('chartY', () => {
+  it('puts pitch on a log scale', () => {
+    expect(chartY('pitch', 60, 200)).toBeCloseTo(200);
+    expect(chartY('pitch', 400, 200)).toBeCloseTo(0);
+    expect(chartY('pitch', Math.sqrt(60 * 400), 200)).toBeCloseTo(100);
+    expect(chartY('pitch', 30, 200)).toBe(200);
+    expect(chartY('pitch', 900, 200)).toBe(0);
+  });
+
+  // The score 0 and score 100 values sit 15% of their distance inside the ends.
+  it.each([
+    ['resonance', 950, 1230],
+    ['intonation', 1, 11],
+    ['weight', -10, -26],
+  ] as const)('runs %s linearly, feminine end up, with a margin', (measure, masculine, feminine) => {
+    const margin = (feminine - masculine) * 0.15;
+    expect([score(measure, masculine), score(measure, feminine)]).toEqual([0, 100]);
+    expect(chartY(measure, masculine - margin, 130)).toBeCloseTo(130);
+    expect(chartY(measure, masculine, 130)).toBeCloseTo(115);
+    expect(chartY(measure, (masculine + feminine) / 2, 130)).toBeCloseTo(65);
+    expect(chartY(measure, feminine, 130)).toBeCloseTo(15);
+    expect(chartY(measure, feminine + margin, 130)).toBeCloseTo(0);
+    expect(chartY(measure, masculine - 3 * margin, 130)).toBe(130);
+    expect(chartY(measure, feminine + 3 * margin, 130)).toBe(0);
+  });
+});
+
+// One frame per step; null is a frame without speech.
+const frames = (...pitches: (number | null)[]): Frame[] =>
+  pitches.map((pitch, i) => ({
+    t: 0.025 + i * PITCH_STEP_S,
+    voiced: pitch !== null,
+    pitch,
+    resonance: null,
+    intonation: null,
+    weight: null,
+  }));
+const values = (split: ReturnType<typeof runs>): number[][] => split.map((run) => run.map((p) => p.value));
+
+describe('runs', () => {
+  it('bridges up to 2 missing frames', () => {
+    expect(values(runs(frames(1, null, 2, null, null, 3), 'pitch', 0, 9))).toEqual([[1, 2, 3]]);
+  });
+
+  it('breaks at 3 missing frames and keeps a lone point', () => {
+    const split = runs(frames(1, null, null, null, 2, null, null, null, 3, 4), 'pitch', 0, 9);
+    expect(values(split)).toEqual([[1], [2], [3, 4]]);
+  });
+
+  it('treats frames that never arrived as missing', () => {
+    const all = frames(1, 2, 3, 4, 5, 6);
+    expect(values(runs([all[0], all[1], all[5]], 'pitch', 0, 9))).toEqual([[1, 2], [6]]);
+  });
+
+  it('keeps only the frames in view', () => {
+    const all = frames(1, 2, 3, 4, 5);
+    expect(values(runs(all, 'pitch', all[1].t, all[3].t))).toEqual([[2, 3, 4]]);
+  });
+
+  it('is empty without values', () => {
+    expect(runs([], 'pitch', 0, 9)).toEqual([]);
+    expect(runs(frames(1, 2), 'resonance', 0, 9)).toEqual([]);
+  });
+});
+
+describe('liveValue', () => {
+  const all = frames(1, 2);
+  const split = runs(all, 'pitch', 0, 9);
+
+  it('is the newest value while no more than 2 frames are missing after it', () => {
+    expect(liveValue(split, all[1].t)?.value).toBe(2);
+    expect(liveValue(split, all[1].t + 3 * PITCH_STEP_S)?.value).toBe(2);
+  });
+
+  it('is nothing in silence', () => {
+    expect(liveValue(split, all[1].t + 4 * PITCH_STEP_S)).toBeNull();
+    expect(liveValue([], 1)).toBeNull();
+  });
+});

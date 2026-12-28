@@ -12,6 +12,15 @@ export function score(measure: Measure, value: number): number {
   return y0 + ((value - x0) / (x1 - x0)) * (y1 - y0);
 }
 
+/** The value that scores `target`, which must lie between the scores of the measure's end points. */
+export function valueAt(measure: Measure, target: number): number {
+  const points = SCORE_POINTS[measure];
+  const next = points.findIndex(([, y], i) => i > 0 && (target - points[i - 1][1]) * (target - y) <= 0);
+  const [x0, y0] = points[next - 1];
+  const [x1, y1] = points[next];
+  return x0 + ((target - y0) / (y1 - y0)) * (x1 - x0);
+}
+
 export function zoneOf(score: number): Zone {
   const [from, to] = ANDROGYNOUS_SCORES;
   return score < from ? 'masculine' : score > to ? 'feminine' : 'androgynous';

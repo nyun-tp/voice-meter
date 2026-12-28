@@ -67,3 +67,11 @@ export const METER_SHARES = { pitch: 40, resonance: 40, intonation: 10, weight: 
 export const METER_FRAMES = 120; // voiced frames averaged
 export const METER_MIN_FRAMES = 40; // with pitch and resonance, before the first reading
 export const HOLD_AFTER_S = 0.3; // of silence
+
+// Charts.
+export const CHART_SECONDS = 10;
+export const CHART_PITCH_HZ = [60, 400]; // bottom and top, on a log scale
+// Other charts reach this far past their score 0 and score 100 values, as a share of the distance between them.
+export const CHART_MARGIN = 0.15;
+// The voice line crosses this many missing frames; more is a pause.
+export const BRIDGE_FRAMES = 2;

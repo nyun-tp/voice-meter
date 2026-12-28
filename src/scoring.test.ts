@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { score, subRange, zoneOf } from './scoring';
+import { score, subRange, valueAt, zoneOf } from './scoring';
 
 describe('score', () => {
   it.each([
@@ -21,5 +21,18 @@ describe('zoneOf', () => {
 describe('subRange', () => {
   it('places sub-range edges', () => {
     expect([99, 100, 125, 160, 210].map(subRange)).toEqual(['bass', 'baritone', 'tenor', 'alto', 'soprano']);
+  });
+});
+
+describe('valueAt', () => {
+  it.each([
+    ['pitch', 40, 145],
+    ['pitch', 60, 175],
+    ['resonance', 40, 1062],
+    ['intonation', 60, 7],
+    ['weight', 40, -16.4],
+    ['weight', 60, -19.6],
+  ] as const)('%s scores %d at %d', (measure, at, expected) => {
+    expect(valueAt(measure, at)).toBeCloseTo(expected);
   });
 });
