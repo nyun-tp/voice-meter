@@ -73,5 +73,5 @@ export const CHART_SECONDS = 10;
 export const CHART_PITCH_HZ = [60, 400]; // bottom and top, on a log scale
 // Other charts reach this far past their score 0 and score 100 values, as a share of the distance between them.
 export const CHART_MARGIN = 0.15;
-// The voice line crosses this many missing frames; more is a pause.
+// The pitch line crosses this many missing frames. The smoothed lines and the live heart wait HOLD_AFTER_S instead.
 export const BRIDGE_FRAMES = 2;

@@ -1,12 +1,22 @@
 // Where things go, with no canvas and no DOM.
-import { BRIDGE_FRAMES, CHART_MARGIN, CHART_PITCH_HZ, PITCH_STEP_S, SCORE_POINTS } from '../config';
+import {
+  BRIDGE_FRAMES,
+  CHART_MARGIN,
+  CHART_PITCH_HZ,
+  HOLD_AFTER_S,
+  PITCH_STEP_S,
+  SCORE_POINTS,
+} from '../config';
 import type { Frame, Measure, MeterReading } from '../types';
 
 export const METER_PAD = 12; // meter track inset, room for half a heart
 const LABEL_GAP = 8;
 const DOT_CLEARANCE = 8;
-// Furthest apart two values of one unbroken line can be; the extra absorbs rounding.
-const BRIDGE_S = (BRIDGE_FRAMES + 1) * PITCH_STEP_S + 1e-6;
+const ROUNDING_S = 1e-6;
+// Furthest apart two values of one unbroken line can be.
+const PITCH_BRIDGE_S = (BRIDGE_FRAMES + 1) * PITCH_STEP_S + ROUNDING_S;
+// The other measures look back over a second or more, so only a pause long enough to hold the meter breaks them.
+const SMOOTHED_BRIDGE_S = HOLD_AFTER_S + ROUNDING_S;
 // Each row holds two labels, so they always fit side by side.
 const LABEL_ROW: Record<Measure, 0 | 1> = { pitch: 0, weight: 0, resonance: 1, intonation: 1 };
 
@@ -84,21 +94,22 @@ export function runs(frames: Frame[], measure: Measure, from: number, to: number
   // Search from the newest end, so the cost does not grow with the session.
   let first = frames.length;
   while (first > 0 && frames[first - 1].t >= from) first--;
+  const bridge = measure === 'pitch' ? PITCH_BRIDGE_S : SMOOTHED_BRIDGE_S;
   const split: Point[][] = [];
   let last = -Infinity;
   for (let i = first; i < frames.length && frames[i].t <= to; i++) {
     const { t, [measure]: value } = frames[i];
     if (value === null) continue;
-    if (t - last > BRIDGE_S) split.push([]);
+    if (t - last > bridge) split.push([]);
     split[split.length - 1].push({ t, value });
     last = t;
   }
   return split;
 }
 
-/** The newest value, if speech is still current at `now`. */
+/** The newest value, until the silence after it is long enough to hold the meter. */
 export function liveValue(split: Point[][], now: number): Point | null {
   const run = split[split.length - 1];
   const point = run?.[run.length - 1];
-  return point && now - point.t <= BRIDGE_S ? point : null;
+  return point && now - point.t < HOLD_AFTER_S - ROUNDING_S ? point : null;
 }

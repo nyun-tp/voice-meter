@@ -108,13 +108,24 @@ const frames = (...pitches: (number | null)[]): Frame[] =>
 const values = (split: ReturnType<typeof runs>): number[][] => split.map((run) => run.map((p) => p.value));
 
 describe('runs', () => {
-  it('bridges up to 2 missing frames', () => {
-    expect(values(runs(frames(1, null, 2, null, null, 3), 'pitch', 0, 9))).toEqual([[1, 2, 3]]);
+  it('bridges up to 2 missing frames of pitch', () => {
+    expect(values(runs(frames(1, null, null, 2), 'pitch', 0, 9))).toEqual([[1, 2]]);
   });
 
-  it('breaks at 3 missing frames and keeps a lone point', () => {
+  it('breaks pitch at 3 missing frames and keeps a lone point', () => {
     const split = runs(frames(1, null, null, null, 2, null, null, null, 3, 4), 'pitch', 0, 9);
     expect(values(split)).toEqual([[1], [2], [3, 4]]);
+  });
+
+  // 11 missing frames are 0.275 s, 12 are the 0.3 s after which the meter holds.
+  it.each(['resonance', 'intonation', 'weight'] as const)('breaks %s only at a pause of 0.3 s', (measure) => {
+    const split = (missing: number): number[][] => {
+      const all = frames(1, ...Array<null>(missing).fill(null), 2).map((f) => ({ ...f, [measure]: f.pitch }));
+      return values(runs(all, measure, 0, 9));
+    };
+    expect(split(3)).toEqual([[1, 2]]);
+    expect(split(11)).toEqual([[1, 2]]);
+    expect(split(12)).toEqual([[1], [2]]);
   });
 
   it('treats frames that never arrived as missing', () => {
@@ -135,15 +146,15 @@ describe('runs', () => {
 
 describe('liveValue', () => {
   const all = frames(1, 2);
-  const split = runs(all, 'pitch', 0, 9);
 
-  it('is the newest value while no more than 2 frames are missing after it', () => {
+  it.each(['pitch', 'weight'] as const)('keeps the newest %s for as long as the meter stays live', (measure) => {
+    const split = runs(all.map((f) => ({ ...f, weight: f.pitch })), measure, 0, 9);
     expect(liveValue(split, all[1].t)?.value).toBe(2);
-    expect(liveValue(split, all[1].t + 3 * PITCH_STEP_S)?.value).toBe(2);
+    expect(liveValue(split, all[1].t + 11 * PITCH_STEP_S)?.value).toBe(2);
+    expect(liveValue(split, all[1].t + 12 * PITCH_STEP_S)).toBeNull();
   });
 
-  it('is nothing in silence', () => {
-    expect(liveValue(split, all[1].t + 4 * PITCH_STEP_S)).toBeNull();
+  it('is nothing without values', () => {
     expect(liveValue([], 1)).toBeNull();
   });
 });

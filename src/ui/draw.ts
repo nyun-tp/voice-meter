@@ -147,7 +147,8 @@ export function drawChart(
     }
   }
   const live = liveValue(split, now);
-  if (live) heart(ctx, x(live.t), y(live.value), radius);
+  // The heart keeps its place through a short silence; only its line scrolls on.
+  if (live) heart(ctx, end, y(live.value), radius);
   ctx.restore();
 }
 
