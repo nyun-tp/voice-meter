@@ -1,0 +1,110 @@
+/* Colors come from draw.ts's COLORS, set as custom properties by main.tsx. */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { background: var(--page); color: var(--text); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { font-family: ui-rounded, 'Nunito Variable', system-ui, sans-serif; line-height: 1.35; }
+
+.app {
+  --gap: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  max-width: 1180px;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+
+header { display: flex; align-items: center; gap: 8px; }
+h1 { flex: 1; font-size: 18px; font-weight: 800; white-space: nowrap; }
+h2 { font-size: 13px; font-weight: 800; }
+
+button {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  min-height: 44px;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text);
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+:focus-visible { outline: 3px solid var(--voice); outline-offset: 2px; }
+.switch { display: flex; background: var(--card); border: 2px solid var(--edge); border-radius: 999px; }
+.switch button { background: none; padding: 0 14px; min-width: 52px; color: var(--textSecondary); }
+.switch button[aria-pressed='true'] { background: var(--feminine); color: var(--text); }
+.go { background: var(--feminine); padding: 0 18px; min-width: 72px; }
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--card);
+  border: 2px solid var(--edge);
+  border-radius: 22px;
+  padding: 10px 14px;
+}
+.headline { display: flex; align-items: center; min-height: 36px; font-size: 16px; font-weight: 700; text-wrap: balance; }
+.word { font-size: 26px; font-weight: 800; }
+.word.held { color: var(--textSecondary); }
+.notice { font-size: 13px; color: var(--textSecondary); }
+.notice:not(:empty) { margin-bottom: 4px; }
+
+/* The canvas is taken out of the flow, so its pixel size never feeds back into the layout. */
+.plot { position: relative; }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+.title { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; column-gap: 8px; margin-bottom: 6px; }
+.title p { font-size: 13px; color: var(--textSecondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.title p:empty::before { content: '\00a0'; }
+.tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--textSecondary);
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  padding: 0 6px;
+}
+
+.charts.even { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); }
+.even .plot { height: clamp(140px, 26dvh, 260px); }
+.charts.focus { flex: 1; display: flex; flex-direction: column; gap: var(--gap); }
+.focus .pitch { flex: 1; }
+.focus .pitch .plot { flex: 1; min-height: 150px; }
+/* Shared rows keep the three small plots level when a title wraps. */
+.trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, auto); column-gap: var(--gap); }
+.chart.small { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 2px; }
+.small .title { margin: 0; align-content: start; }
+.value { font-size: 12px; color: var(--textSecondary); font-variant-numeric: tabular-nums; }
+.value span { display: block; white-space: nowrap; }
+.small .plot { height: clamp(96px, 15dvh, 150px); }
+
+@media (max-width: 599px) {
+  .app {
+    --gap: 8px;
+    padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
+  header { gap: 6px; }
+  h1 { font-size: 14px; }
+  button { font-size: 12px; }
+  .switch button { padding: 0 8px; min-width: 44px; }
+  .go { padding: 0 12px; min-width: 56px; }
+  .panel { border-radius: 18px; padding: 8px 10px; }
+  .word { font-size: 24px; }
+
+  /* Even view: the meter stays put and the charts scroll under it. */
+  .app[data-view='even'] { height: 100dvh; }
+  .charts.even { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; border-radius: 18px; }
+  .charts.even .panel { flex: none; }
+  .even .plot { height: 140px; }
+  .charts.even:focus-visible { outline-offset: -3px; }
+
+  .trio { column-gap: 6px; }
+  .chart.small { padding: 6px; border-radius: 16px; }
+  .small h2 { font-size: 12px; }
+  .small .tag { font-size: 10px; padding: 0 4px; }
+}

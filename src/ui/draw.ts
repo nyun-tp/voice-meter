@@ -22,12 +22,12 @@ export const COLORS = {
   text: '#4A1450',
   textSecondary: '#7D4A83',
 };
-export const FONT_FAMILY = "'Nunito Variable', ui-rounded, system-ui, sans-serif";
+export const FONT_FAMILY = "ui-rounded, 'Nunito Variable', system-ui, sans-serif";
 
 const TEXT_PX = 11;
 const ZONE_NAMES = ['Masculine', 'Androgynous', 'Feminine'] as const;
 // The words above and below each chart, feminine end first.
-const ENDS: Record<Measure, [string, string]> = {
+export const ENDS: Record<Measure, [string, string]> = {
   pitch: ['Feminine', 'Masculine'],
   resonance: ['Bright', 'Dark'],
   intonation: ['Melodic', 'Flat'],

@@ -79,3 +79,7 @@ export const CHART_PITCH_HZ = [60, 400]; // bottom and top, on a log scale
 export const CHART_MARGIN = 0.15;
 // The pitch line crosses this many missing frames. The smoothed lines and the live heart wait HOLD_AFTER_S instead.
 export const BRIDGE_FRAMES = 2;
+
+// Screen.
+export const TEXT_REFRESH_MS = 250; // text, and with reduced motion the drawings too
+export const FONT_WAIT_MS = 1000; // drawing waits this long at most for the font
