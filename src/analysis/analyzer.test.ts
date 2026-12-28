@@ -60,6 +60,35 @@ describe('Analyzer', () => {
     expect(frames.findIndex((f) => f.intonation !== null)).toBe(39);
   });
 
+  it('flips a median half of its 1 s window after the voice changes', () => {
+    const frames = analyze(join(voice(48000, 2, 200, 1000), voice(48000, 1, 200, 1180)), 48000);
+    const at = (t: number): Frame => frames.find((f) => f.t >= t)!;
+    within(at(2.35).resonance!, 1000, 0.03); // a 0.5 s window has flipped by now
+    within(at(2.65).resonance!, 1180, 0.03); // a 2 s window has not
+  });
+
+  it('drops a one-frame octave jump, judging its neighbors by their raw pitch', () => {
+    const rate = 48000;
+    // 200 Hz, with 400 Hz filling the pitch window of frame 20 and silence after frame 21.
+    const samples = voice(rate, 1);
+    samples.set(voice(rate, 0.03, 400), 0.51 * rate);
+    samples.fill(0, 0.561 * rate);
+    const tracker = new PitchTracker(rate);
+    const raw = Array.from({ length: 23 }, (_, i) => {
+      const start = (0.01 + i * 0.025) * rate;
+      return tracker.read(samples.subarray(Math.round(start), Math.round(start) + tracker.windowSize));
+    });
+    within(raw[19]!, 200, 0.03);
+    within(raw[20]!, 400, 0.03);
+    within(raw[21]!, 200, 0.03);
+    expect(raw[22]).toBeNull();
+
+    const frames = analyze(samples, rate);
+    expect(frames[20].voiced).toBe(false);
+    // Its only voiced neighbor is the dropped frame.
+    expect(frames[21].voiced).toBe(true);
+  });
+
   it('takes medians over the last 1 s and intonation over the last 5 s', () => {
     const frames = analyze(join(voice(48000, 2, 150, 1000), voice(48000, 7, 200, 1180)), 48000);
     const at = (t: number): Frame => frames.find((f) => f.t >= t)!;
@@ -115,10 +144,11 @@ describe('Analyzer', () => {
     const check = (value: unknown): void => {
       if (typeof value !== 'object' || value === null || seen.has(value)) return;
       seen.add(value);
-      // Numbers may fill 10 s of samples (FFT tables included), per-frame records 10 s of frames.
+      // Sample buffers may hold 10 s of samples, per-frame records 10 s of frames, plain number
+      // arrays little more than pitchy's 2048-entry FFT table.
       if (ArrayBuffer.isView(value)) expect((value as Float32Array).length).toBeLessThanOrEqual(10 * rate);
       else {
-        if (Array.isArray(value)) expect(value.length).toBeLessThanOrEqual(typeof value[0] === 'object' ? 400 : 10 * rate);
+        if (Array.isArray(value)) expect(value.length).toBeLessThanOrEqual(typeof value[0] === 'object' ? 400 : 4096);
         expect(value instanceof Map || value instanceof Set).toBe(false);
         Object.values(value).forEach(check);
       }
