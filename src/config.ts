@@ -68,6 +68,10 @@ export const METER_FRAMES = 120; // voiced frames averaged
 export const METER_MIN_FRAMES = 40; // with pitch and resonance, before the first reading
 export const HOLD_AFTER_S = 0.3; // of silence: the meter holds, and the medians start over
 
+// How strongly things are drawn, from 0 to 1.
+export const BAND_ALPHA = 0.38; // zone bands behind the charts
+export const HELD_ALPHA = 0.6; // the meter's heart, dots and lines while it holds
+
 // Charts.
 export const CHART_SECONDS = 10;
 export const CHART_PITCH_HZ = [60, 400]; // bottom and top, on a log scale

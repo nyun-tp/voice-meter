@@ -1,5 +1,12 @@
 // Canvas drawing. Sizes are CSS pixels; the caller has scaled the context for the screen.
-import { ANDROGYNOUS_SCORES, CHART_PITCH_HZ, CHART_SECONDS, SUB_RANGE_FROM_HZ } from '../config';
+import {
+  ANDROGYNOUS_SCORES,
+  BAND_ALPHA,
+  CHART_PITCH_HZ,
+  CHART_SECONDS,
+  HELD_ALPHA,
+  SUB_RANGE_FROM_HZ,
+} from '../config';
 import { valueAt } from '../scoring';
 import type { Frame, Measure, MeterReading } from '../types';
 import { chartY, liveValue, METER_PAD, placeMarkers, runs } from './markers';
@@ -27,7 +34,6 @@ const ENDS: Record<Measure, [string, string]> = {
   weight: ['Light', 'Heavy'],
 };
 
-const BAND_ALPHA = 0.38;
 const WORD_ROW = 15; // room for a word above or below a plot
 const GUTTER_GAP = 8;
 const PLOT_INSET = 8; // room for half a heart where no word rows give it
@@ -38,14 +44,13 @@ const BAR_TOP = 26;
 const BAR_HEIGHT = 28;
 const BAR_GAP = 2; // between zones
 const DOT_RADIUS = 3;
-// From the middle of the bar, by dot row, so that stacked dots stay apart.
-const DOT_OFFSETS = [-3.5, 3.5, -10.5, 10.5];
+// From the middle of the bar, by dot row, top to bottom.
+const DOT_OFFSETS = [-10.5, -3.5, 3.5, 10.5];
 const HEART_Y = 65;
 const HEART_RADIUS = 9;
 const LABEL_Y = [7, 84]; // marker names above and below the bar
 const LABEL_CLEARANCE = 7; // from a name's middle to its leader line
 const ZONE_NAME_Y = 104;
-const HELD_ALPHA = 0.45;
 const MARKER_NAMES: Record<Measure, string> = {
   pitch: 'Pitch',
   resonance: 'Resonance',
@@ -180,27 +185,27 @@ export function drawMeter(ctx: CanvasRenderingContext2D, w: number, h: number, r
   ctx.textAlign = 'center';
 
   if (reading.status !== 'waiting') {
-    if (reading.status === 'held') ctx.globalAlpha *= HELD_ALPHA;
+    // A held meter fades what points at the bar; the names stay readable in the quieter text color.
+    const held = reading.status === 'held';
+    const alpha = held ? HELD_ALPHA : 1;
     const placed = placeMarkers(reading.markers, w, (m) => ctx.measureText(MARKER_NAMES[m]).width);
-    ctx.strokeStyle = COLORS.textSecondary;
+    const dotY = (dotRow: number): number => BAR_TOP + BAR_HEIGHT / 2 + DOT_OFFSETS[dotRow];
+    ctx.fillStyle = held ? COLORS.textSecondary : COLORS.text;
+    for (const { measure, labelX, labelRow } of placed) ctx.fillText(MARKER_NAMES[measure], labelX, LABEL_Y[labelRow]);
+
+    ctx.globalAlpha *= alpha;
+    ctx.strokeStyle = ctx.fillStyle = COLORS.text;
     ctx.lineWidth = 1;
-    for (const { measure, dotX, dotRow, labelX, labelRow } of placed) {
-      const dotY = BAR_TOP + BAR_HEIGHT / 2 + DOT_OFFSETS[dotRow];
-      const above = labelRow === 0;
-      // Slants from the name to the bar, then drops straight to the dot.
+    for (const { dotX, dotRow, labelX, labelRow } of placed) {
       ctx.beginPath();
-      ctx.moveTo(labelX, LABEL_Y[labelRow] + (above ? LABEL_CLEARANCE : -LABEL_CLEARANCE));
-      ctx.lineTo(dotX, above ? BAR_TOP : BAR_TOP + BAR_HEIGHT);
-      ctx.lineTo(dotX, dotY);
+      ctx.moveTo(labelX, LABEL_Y[labelRow] + (labelRow === 0 ? LABEL_CLEARANCE : -LABEL_CLEARANCE));
+      ctx.lineTo(dotX, dotY(dotRow));
       ctx.stroke();
-      ctx.fillStyle = COLORS.text;
-      ctx.fillText(MARKER_NAMES[measure], labelX, LABEL_Y[labelRow]);
     }
     // Dots go on last, so no other marker's line runs over them.
-    ctx.fillStyle = COLORS.text;
     for (const { dotX, dotRow } of placed) {
       ctx.beginPath();
-      ctx.arc(dotX, BAR_TOP + BAR_HEIGHT / 2 + DOT_OFFSETS[dotRow], DOT_RADIUS, 0, 2 * Math.PI);
+      ctx.arc(dotX, dotY(dotRow), DOT_RADIUS, 0, 2 * Math.PI);
       ctx.fill();
     }
     if (reading.position !== null) heart(ctx, x(reading.position), HEART_Y, HEART_RADIUS);

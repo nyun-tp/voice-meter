@@ -19,11 +19,14 @@ const PITCH_BRIDGE_S = (BRIDGE_FRAMES + 1) * PITCH_STEP_S + ROUNDING_S;
 const SMOOTHED_BRIDGE_S = HOLD_AFTER_S + ROUNDING_S;
 // Each row holds two labels, so they always fit side by side.
 const LABEL_ROW: Record<Measure, 0 | 1> = { pitch: 0, weight: 0, resonance: 1, intonation: 1 };
+// Dot rows by label row, so a dot sits on the side of the bar its name is on.
+const INNER_DOT_ROW = [1, 2];
+const OUTER_DOT_ROW = [0, 3];
 
 export interface PlacedMarker {
   measure: Measure;
   dotX: number;
-  dotRow: number;
+  dotRow: number; // 0..3 from the top of the bar
   labelX: number; // center of the label
   labelRow: 0 | 1;
 }
@@ -38,11 +41,6 @@ export function placeMarkers(
     return { measure, dotX, dotRow: 0, labelX: dotX, labelRow: LABEL_ROW[measure] };
   });
   placed.sort((a, b) => a.dotX - b.dotX);
-
-  placed.forEach((marker, i) => {
-    const near = placed.slice(0, i).filter((other) => marker.dotX - other.dotX < DOT_CLEARANCE);
-    while (near.some((other) => other.dotRow === marker.dotRow)) marker.dotRow++;
-  });
 
   for (const row of [0, 1]) {
     const labels = placed.filter((m) => m.labelRow === row);
@@ -64,6 +62,13 @@ export function placeMarkers(
     for (let i = labels.length - 1; i >= 0; i--) {
       labels[i].labelX = Math.min(labels[i].labelX, edge - half[i]);
       edge = labels[i].labelX - half[i] - LABEL_GAP;
+    }
+
+    for (const m of labels) m.dotRow = INNER_DOT_ROW[row];
+    // Stacked: the steeper line goes to the outer dot, so neither line runs through the other dot.
+    if (labels.length === 2 && labels[1].dotX - labels[0].dotX < DOT_CLEARANCE) {
+      const slant = (m: PlacedMarker): number => Math.abs(m.labelX - m.dotX);
+      (slant(labels[0]) <= slant(labels[1]) ? labels[0] : labels[1]).dotRow = OUTER_DOT_ROW[row];
     }
   }
   return placed;

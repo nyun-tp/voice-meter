@@ -23,10 +23,23 @@ const CASES = [214, 740].flatMap((width) =>
   ].map((scores) => ({ width, scores, name: `${width} px, ${Object.values(scores).join('/')}` })),
 );
 
+// One and three measures ready.
+const PARTIAL = [214, 740].flatMap((width) =>
+  [
+    { pitch: 0 },
+    { resonance: 100 },
+    { pitch: 50, resonance: 50, weight: 50 },
+    { resonance: 0, intonation: 0, weight: 0 },
+    { pitch: 100, intonation: 100, weight: 100 },
+  ].map((scores) => ({ width, scores, name: `${width} px, ${JSON.stringify(scores)}` })),
+);
+const LABEL_CASES = [...CASES, ...PARTIAL];
+const STACKED = CASES.filter(({ scores }) => [0, 100, 50].includes(scores.pitch));
+
 describe('placeMarkers', () => {
-  it.each(CASES)('never overlaps labels in the same row ($name)', ({ width, scores }) => {
+  it.each(LABEL_CASES)('never overlaps labels in the same row ($name)', ({ width, scores }) => {
     const placed = placeMarkers(scores, width, labelWidth);
-    expect(placed).toHaveLength(4);
+    expect(placed).toHaveLength(Object.keys(scores).length);
     for (const a of placed) {
       for (const b of placed) {
         if (a === b || a.labelRow !== b.labelRow) continue;
@@ -36,7 +49,7 @@ describe('placeMarkers', () => {
     }
   });
 
-  it.each(CASES)('keeps labels inside the canvas ($name)', ({ width, scores }) => {
+  it.each(LABEL_CASES)('keeps labels inside the canvas ($name)', ({ width, scores }) => {
     for (const { measure, labelX } of placeMarkers(scores, width, labelWidth)) {
       expect(labelX - labelWidth(measure) / 2).toBeGreaterThanOrEqual(0);
       expect(labelX + labelWidth(measure) / 2).toBeLessThanOrEqual(width);
@@ -58,8 +71,21 @@ describe('placeMarkers', () => {
     }
   });
 
-  it('leaves dots that are apart in the first row', () => {
-    expect(placeMarkers(marks(10, 40, 70, 100), 214, labelWidth).map((p) => p.dotRow)).toEqual([0, 0, 0, 0]);
+  // Dot rows count from the top of the bar; names above it take rows 0 and 1, names below take 2 and 3.
+  it('puts dots that are apart next to the middle, on the side of their names', () => {
+    expect(placeMarkers(marks(10, 40, 70, 100), 214, labelWidth).map((p) => p.dotRow)).toEqual([1, 2, 2, 1]);
+  });
+
+  // The more slanted line ends nearer the middle, so it never runs through the other dot.
+  it.each(STACKED)('matches stacked dots to their names ($name)', ({ width, scores }) => {
+    const placed = placeMarkers(scores, width, labelWidth);
+    for (const a of placed) {
+      expect(a.labelRow === 0 ? [0, 1] : [2, 3]).toContain(a.dotRow);
+      for (const b of placed) {
+        if (a === b || a.labelRow !== b.labelRow || Math.abs(a.dotX - b.dotX) >= 8) continue;
+        if (Math.abs(a.labelX - a.dotX) > Math.abs(b.labelX - b.dotX)) expect([1, 2]).toContain(a.dotRow);
+      }
+    }
   });
 
   it('places only the measures that are ready', () => {
