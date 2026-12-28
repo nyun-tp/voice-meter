@@ -9,10 +9,16 @@ export function synthVoice(o: {
   sampleRate: number;
   glideSemitones?: number; // slow sine, total swing; default 0
   tiltDbPerOctave?: number; // source slope; default -12
+  h1Db?: number; // gain on the first harmonic: up is breathier, down is more pressed
+  trebleDbPerOctave?: number; // slope added above 1 kHz, as a microphone would
 }): Float32Array {
   const { f0, formants, seconds, sampleRate, glideSemitones = 0, tiltDbPerOctave = -12 } = o;
+  const { h1Db = 0, trebleDbPerOctave = 0 } = o;
   const exponent = tiltDbPerOctave / (20 * Math.log10(2));
-  const amplitudes = Array.from({ length: Math.ceil(sampleRate / 2 / f0) }, (_, k) => (k + 1) ** exponent);
+  const amplitudes = Array.from({ length: Math.ceil(sampleRate / 2 / f0) }, (_, k) => {
+    const gainDb = (k === 0 ? h1Db : 0) + trebleDbPerOctave * Math.log2(Math.max((k + 1) * f0, 1000) / 1000);
+    return (k + 1) ** exponent * 10 ** (gainDb / 20);
+  });
   const signal = new Float64Array(Math.round(seconds * sampleRate));
   let phase = 0;
   for (let i = 0; i < signal.length; i++) {

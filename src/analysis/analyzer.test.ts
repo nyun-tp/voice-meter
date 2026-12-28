@@ -58,7 +58,8 @@ describe('Analyzer', () => {
     const full = analyze(samples, 48000);
     expect(narrow.every((f) => f.resonance === null)).toBe(true);
     expect(narrow).toEqual(full.map((f) => ({ ...f, resonance: null })));
-    expect(new Analyzer(48000, 11000).push(samples)).toEqual(full);
+    expect(new Analyzer(48000, 10500).push(samples)).toEqual(full);
+    expect(new Analyzer(48000, 10499).push(samples)).toEqual(narrow);
   });
 
   it('reports medians from the 5th voiced frame and intonation from the 40th', () => {
@@ -69,11 +70,11 @@ describe('Analyzer', () => {
     expect(frames.findIndex((f) => f.intonation !== null)).toBe(39);
   });
 
-  it('flips a median half of its 1 s window after the voice changes', () => {
-    const frames = analyze(join(voice(48000, 2, 200, 1000), voice(48000, 1, 200, 1180)), 48000);
+  it('flips a median half of its 2 s window after the voice changes', () => {
+    const frames = analyze(join(voice(48000, 3, 200, 1000), voice(48000, 2, 200, 1180)), 48000);
     const at = (t: number): Frame => frames.find((f) => f.t >= t)!;
-    within(at(2.35).resonance!, 1000, 0.03); // a 0.5 s window has flipped by now
-    within(at(2.65).resonance!, 1180, 0.03); // a 2 s window has not
+    within(at(3.85).resonance!, 1000, 0.03); // a 1 s window has flipped by now
+    within(at(4.15).resonance!, 1180, 0.03); // a 3 s window has not
   });
 
   it('drops a one-frame octave jump, and the edge frame left beside it', () => {
@@ -99,13 +100,13 @@ describe('Analyzer', () => {
     expect(frames[19].voiced).toBe(true);
   });
 
-  it('takes medians over the last 1 s and intonation over the last 5 s', () => {
-    const frames = analyze(join(voice(48000, 2, 150, 1000), voice(48000, 7, 200, 1180)), 48000);
+  it('takes medians over the last 2 s and intonation over the last 10 s', () => {
+    const frames = analyze(join(voice(48000, 2, 150, 1000), voice(48000, 12, 200, 1180)), 48000);
     const at = (t: number): Frame => frames.find((f) => f.t >= t)!;
     within(at(1.9).resonance!, 1000, 0.03);
-    within(at(3.1).resonance!, 1180, 0.03);
-    expect(at(6).intonation).toBeGreaterThan(4); // 150 to 200 Hz is 5 semitones
-    expect(at(7.5).intonation).toBeLessThan(0.5);
+    within(at(4.1).resonance!, 1180, 0.03);
+    expect(at(10.5).intonation).toBeGreaterThan(4); // 150 to 200 Hz is 5 semitones
+    expect(at(12.5).intonation).toBeLessThan(0.5);
   });
 
   it('gives pure zeros unvoiced frames with no NaN', () => {
@@ -141,23 +142,34 @@ describe('Analyzer', () => {
     expect(frames.findIndex((f) => f.weight !== null)).toBe(first + 4);
   });
 
-  it.each([
-    [11, 14400],
-    [12, 15600],
-  ])('after %i unvoiced frames, forgets old resonance and weight only from the 12th', (gap, silence) => {
-    const frames = analyze(join(voice(48000, 2, 200, 1000), new Float32Array(silence), voice(48000, 1, 200, 1180)), 48000);
-    const resume = frames.findIndex((f, i) => i > 40 && f.voiced && !frames[i - 1].voiced);
-    expect(frames.slice(0, resume).filter((f) => !f.voiced)).toHaveLength(gap);
-    const after = frames.slice(resume);
-    expect(after[0].intonation).not.toBeNull();
-    if (gap < 12) {
-      within(after[0].resonance!, 1000, 0.03);
-      expect(after[0].weight).not.toBeNull();
-    } else {
-      expect(after.findIndex((f) => f.resonance !== null)).toBe(4);
-      expect(after.findIndex((f) => f.weight !== null)).toBe(4);
-      within(after[4].resonance!, 1180, 0.03);
+  it('averages resonance and weight over voice, not time, so a long pause changes neither', () => {
+    const frames = analyze(join(voice(48000, 3, 200, 1000), new Float32Array(3 * 48000), voice(48000, 2, 200, 1180)), 48000);
+    const before = frames.filter((f) => f.t < 2.9).at(-1)!;
+    const after = frames.filter((f) => f.t > 3.5 && f.voiced);
+    // The first frames back repeat the voice from before the pause: no restart on a handful of onsets.
+    for (const frame of after.slice(0, 10)) {
+      within(frame.resonance!, before.resonance!, 0.01);
+      expect(Math.abs(frame.weight! - before.weight!)).toBeLessThan(0.5);
     }
+    // Then they move to the new voice without leaving the range between the two.
+    for (const frame of after) {
+      expect(frame.resonance).toBeGreaterThan(0.97 * 1000);
+      expect(frame.resonance).toBeLessThan(1.03 * 1180);
+    }
+    within(after.at(-1)!.resonance!, 1180, 0.03);
+  });
+
+  it('stays steady for a steady voice with pauses', () => {
+    const phrase = join(voice(48000, 1.5), new Float32Array(48000));
+    const frames = analyze(join(phrase, phrase, phrase, phrase, phrase, phrase), 48000);
+    const settled = frames.filter((f) => f.t > 2 && f.voiced);
+    for (const measure of ['resonance', 'weight', 'intonation'] as const) {
+      expect(settled.every((f) => f[measure] !== null)).toBe(true);
+    }
+    const spread = (values: number[]): number => Math.max(...values) - Math.min(...values);
+    expect(spread(settled.map((f) => f.resonance!))).toBeLessThan(11); // 3 points
+    expect(spread(settled.map((f) => f.weight!))).toBeLessThan(0.6); // 5 points
+    expect(Math.max(...settled.map((f) => f.intonation!))).toBeLessThan(0.5);
   });
 
   it('keeps bounded history over 30 minutes', () => {

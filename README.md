@@ -12,10 +12,13 @@ Estimates of how a voice sounds at this moment, from a few measurements. They ar
 
 ## Known limits
 
-- Vocal weight depends a lot on the microphone, the room and how loud you are. It is labelled an estimate and counts for little on the meter.
+- Vocal weight depends on the microphone, the room and how you speak. It is labelled an estimate and counts for little on the meter.
+- Vocal weight is read from the two lowest harmonics of your voice. A microphone or room that cuts bass, or a very different pitch, can shift it. With a high pitch, it is unreliable on vowels like "ee" and "oo".
+- Resonance and vocal weight are averaged over about 2 seconds of voice, so they take a few seconds to follow a change. Pauses are not counted, so right after one they still show the voice from before it.
+- Resonance follows a darker voice less than a brighter one, and a low voice may hardly read darker when you darken it.
 - Very low, creaky voice under 65 Hz is not charted.
 - A very quiet note held with no pauses can drop out after a few seconds.
-- A microphone with a sample rate under 11 kHz cannot show resonance, so the meter does not start.
+- A microphone with a sample rate under 10.5 kHz cannot show resonance, so the meter does not start.
 - A phone-quality Bluetooth headset can hide the resonance range, so the built-in mic or a wired one is better.
 - The app keeps the screen on while listening, where the browser allows it.
 

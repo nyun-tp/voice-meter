@@ -72,6 +72,26 @@ describe('generated vowels', () => {
   );
 });
 
+describe('a darkened or brightened voice', () => {
+  // Every formant the finder's band can hold, or a long tract would be missing its upper ones.
+  const median5 = (f0: number, spacing: number): number => {
+    const formants = Array.from({ length: 7 }, (_, i) => (i + 0.5) * spacing);
+    const samples = synthVoice({ f0, formants, seconds: 2, sampleRate: 48000, glideSemitones: 4 });
+    return median(spacingsAt(samples, 48000, Array.from({ length: 2 / STEP_S }, (_, i) => i * STEP_S)));
+  };
+
+  it.each([['long', 110, 1000], ['short', 210, 1180]])(
+    '%s tract (%i Hz, %i Hz spacing): moves by the factor the formants moved, within 3 percent',
+    (_tract, f0, spacing) => {
+      const base = median5(f0, spacing);
+      for (const factor of [0.85, 0.92, 1.08, 1.15]) {
+        expect(Math.abs(median5(f0, spacing * factor) / base / factor - 1)).toBeLessThanOrEqual(TOLERANCE);
+      }
+    },
+    30_000,
+  );
+});
+
 describe('sample rate', () => {
   const vowel = (spacing: number, sampleRate: number) =>
     synthVoice({ f0: 120, formants: tube(spacing), seconds: 3, sampleRate, glideSemitones: 4 });

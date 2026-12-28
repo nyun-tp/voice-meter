@@ -11,6 +11,11 @@ from pathlib import Path
 import parselmouth
 
 
+# Praat's formant ceiling has to suit the voice, by the folder the clip is in: its usual 5000 Hz for the
+# low voices and 5500 Hz for the high ones.
+CEILING_HZ = {"bdl": 5000, "rms": 5000, "slt": 5500, "clb": 5500}
+
+
 def reference(path: Path) -> list[dict[str, object]]:
     sound = parselmouth.Sound(str(path))
     pitch = sound.to_pitch(time_step=0.025, pitch_floor=60, pitch_ceiling=500)
@@ -18,7 +23,7 @@ def reference(path: Path) -> list[dict[str, object]]:
     formant = sound.to_formant_burg(
         time_step=0.005,
         max_number_of_formants=5,
-        maximum_formant=5500,
+        maximum_formant=CEILING_HZ[path.parent.name],
         window_length=0.025,
         pre_emphasis_from=50,
     )
