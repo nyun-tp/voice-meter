@@ -17,7 +17,14 @@ const contentSecurityPolicy: Plugin = {
   ],
 };
 
-export default defineConfig({
-  base: '/voice-meter/',
-  plugins: [react(), contentSecurityPolicy],
+export default defineConfig(async ({ mode }) => {
+  // `npm run phone`: a phone on the same network can only use its mic over HTTPS.
+  const phone = mode === 'phone';
+  return {
+    base: '/voice-meter/',
+    plugins: [react(), contentSecurityPolicy, phone && (await import('@vitejs/plugin-basic-ssl')).default()],
+    server: { host: phone }, // otherwise localhost only
+    // Only the worker imports these, so Vite would find them at the first Start and reload the page under it.
+    optimizeDeps: { include: ['fft.js', 'pitchy'] },
+  };
 });

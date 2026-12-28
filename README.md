@@ -32,7 +32,15 @@ Needs Node 24.
     npm ci
     npm run dev
 
-Then open the address it prints, ending in `/voice-meter/`. Browsers only allow the microphone on `localhost` or over HTTPS.
+Then open the address it prints, ending in `/voice-meter/`. This listens on this computer only. Browsers only allow the microphone on `localhost` or over HTTPS.
+
+### On a phone
+
+    npm run phone
+
+This serves the same app over HTTPS to your local network. On a phone on the same Wi-Fi, open the `Network` address it prints, ending in `/voice-meter/`. The certificate is made on your computer, so the phone warns about it once; accept it to carry on. While it runs, anyone on that Wi-Fi can open the page, and so can anyone on another network your computer has joined, such as a VPN, so stop it when you are done.
+
+Clips are kept separately for each address: `localhost`, the phone address and a published page each have their own.
 
 ## Test it
 
