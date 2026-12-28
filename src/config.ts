@@ -3,6 +3,8 @@
 // Resonance: formants by Burg linear prediction.
 export const RESONANCE_WINDOW_S = 0.05;
 export const RESONANCE_SAMPLE_RATE = 11000;
+// Lower input rates cannot hold F4 (above 4 kHz), so no formants are reported.
+export const RESONANCE_MIN_SAMPLE_RATE = 11000;
 export const RESONANCE_LOWPASS_HZ = 5250;
 export const RESONANCE_LOWPASS_HALF_WIDTH_S = 0.002;
 export const PREEMPHASIS_FROM_HZ = 50;

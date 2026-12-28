@@ -72,6 +72,21 @@ describe('generated vowels', () => {
   );
 });
 
+describe('sample rate', () => {
+  const vowel = (spacing: number, sampleRate: number) =>
+    synthVoice({ f0: 120, formants: tube(spacing), seconds: 3, sampleRate, glideSemitones: 4 });
+
+  it('reports nothing below the minimum rate', () => {
+    const window = vowel(1000, 8000).subarray(0, 8000 * RESONANCE_WINDOW_S);
+    expect(findFormants(window, 8000)).toEqual([]);
+  });
+
+  it.each([1000, 1090, 1180])('16 kHz, spacing %i Hz: median within 3 percent', (spacing) => {
+    const times = Array.from({ length: 3 / STEP_S }, (_, i) => i * STEP_S);
+    check(`16 kHz / ${spacing}`, spacing, spacingsAt(vowel(spacing, 16000), 16000, times));
+  });
+});
+
 describe('speech clips against Praat', () => {
   const root = fileURLToPath(new URL('../../test/fixtures/', import.meta.url));
   const clips = ['bdl', 'rms', 'slt', 'clb'].flatMap((voice) =>

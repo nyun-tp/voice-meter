@@ -8,6 +8,7 @@ import {
   PREEMPHASIS_FROM_HZ,
   RESONANCE_LOWPASS_HALF_WIDTH_S,
   RESONANCE_LOWPASS_HZ,
+  RESONANCE_MIN_SAMPLE_RATE,
   RESONANCE_SAMPLE_RATE,
 } from '../config';
 
@@ -136,6 +137,7 @@ function roots(a: Float64Array): { re: Float64Array; im: Float64Array } {
 
 // Up to four formant frequencies in ascending Hz.
 export function findFormants(window: Float32Array, sampleRate: number): number[] {
+  if (sampleRate < RESONANCE_MIN_SAMPLE_RATE) return [];
   const x = resample(window, sampleRate);
   shape(x);
   const a = burg(x, LPC_ORDER);
