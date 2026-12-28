@@ -5,7 +5,6 @@ import {
   FORMANT_MIN_HZ,
   FORMANT_WEIGHTS,
   LPC_ORDER,
-  PREEMPHASIS_FROM_HZ,
   RESONANCE_LOWPASS_HALF_WIDTH_S,
   RESONANCE_LOWPASS_HZ,
   RESONANCE_MIN_SAMPLE_RATE,
@@ -49,9 +48,15 @@ function resample(input: Float32Array, sampleRate: number): Float64Array {
   });
 }
 
-// Pre-emphasis, then Praat's Gaussian window.
+// Pre-emphasis by the frame's own one-step correlation, which flattens its tilt, then Praat's Gaussian window.
 function shape(x: Float64Array): void {
-  const alpha = Math.exp((-2 * Math.PI * PREEMPHASIS_FROM_HZ) / RESONANCE_SAMPLE_RATE);
+  let energy = 0;
+  let cross = 0;
+  for (let i = 1; i < x.length; i++) {
+    energy += x[i] * x[i];
+    cross += x[i] * x[i - 1];
+  }
+  const alpha = energy > 0 ? cross / energy : 0;
   for (let i = x.length - 1; i > 0; i--) x[i] -= alpha * x[i - 1];
   const middle = (x.length - 1) / 2;
   const edge = Math.exp(-12);

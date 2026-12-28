@@ -30,7 +30,7 @@ export default defineConfig(async ({ mode }) => {
         ? { deny: ['.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**', '**/.superpowers/**', '**/docs/**', '*.wav', 'voice-clip-*.json'] }
         : {},
     },
-    // Only the worker imports these, so Vite would find them at the first Start and reload the page under it.
-    optimizeDeps: { include: ['fft.js', 'pitchy'] },
+    // Only the worker imports this, so Vite would find it at the first Start and reload the page under it.
+    optimizeDeps: { include: ['pitchy'] },
   };
 });

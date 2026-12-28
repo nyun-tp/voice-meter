@@ -2,15 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { Meter } from './meter';
 import type { Frame } from './types';
 
-// Scores: pitch 85/160/235 Hz = 0/50/100, resonance 950/1090/1230 = 0/50/100,
-// intonation 1/11 = 0/100, weight -10/-26 = 0/100.
+// Scores: pitch 85/160/235 Hz = 0/50/100, resonance 955/1117.5/1280 = 0/50/100,
+// intonation 4/13 = 0/100, weight -3/9 = 0/100.
 const voiced = (values: Partial<Frame> = {}): Frame => ({
   t: 0,
   voiced: true,
   pitch: 160,
-  resonance: 1090,
-  intonation: 6,
-  weight: -18,
+  resonance: 1117.5,
+  intonation: 8.5,
+  weight: 3,
   ...values,
 });
 const unvoiced: Frame = { t: 0, voiced: false, pitch: null, resonance: null, intonation: null, weight: null };
@@ -30,9 +30,9 @@ describe('Meter', () => {
 
   it('counts only frames with both toward the 40, then stays out of waiting', () => {
     const meter = feed(new Meter(), 60, voiced({ pitch: 235, resonance: null, weight: null }));
-    feed(meter, 39, voiced({ pitch: 85, resonance: 1230 }));
+    feed(meter, 39, voiced({ pitch: 85, resonance: 1280 }));
     expect(meter.read()).toEqual(waiting);
-    const { markers } = feed(meter, 1, voiced({ pitch: 85, resonance: 1230 })).read();
+    const { markers } = feed(meter, 1, voiced({ pitch: 85, resonance: 1280 })).read();
     expect(markers.pitch).toBeCloseTo(60); // all 100 frames
     expect(markers.resonance).toBe(100); // the 40 that have it
     expect(markers.weight).toBeCloseTo(50);
@@ -42,7 +42,7 @@ describe('Meter', () => {
   });
 
   it('blends 40/40/10/10', () => {
-    const meter = feed(new Meter(), 40, voiced({ pitch: 235, resonance: 950, intonation: 11, weight: -10 }));
+    const meter = feed(new Meter(), 40, voiced({ pitch: 235, resonance: 955, intonation: 13, weight: -3 }));
     expect(meter.read()).toEqual({
       status: 'live',
       position: 50,
@@ -53,16 +53,16 @@ describe('Meter', () => {
 
   it.each([
     ['pitch', { pitch: 235 }, 40],
-    ['resonance', { resonance: 1230 }, 40],
-    ['intonation', { intonation: 11 }, 10],
-    ['weight', { weight: -26 }, 10],
+    ['resonance', { resonance: 1280 }, 40],
+    ['intonation', { intonation: 13 }, 10],
+    ['weight', { weight: 9 }, 10],
   ])('gives %s its own share', (_measure, values, expected) => {
-    const low = { pitch: 85, resonance: 950, intonation: 1, weight: -10 };
+    const low = { pitch: 85, resonance: 955, intonation: 4, weight: -3 };
     expect(feed(new Meter(), 40, voiced({ ...low, ...values })).read().position).toBe(expected);
   });
 
   it('shares out a missing measure', () => {
-    const { position, markers } = feed(new Meter(), 40, voiced({ intonation: 11, weight: null })).read();
+    const { position, markers } = feed(new Meter(), 40, voiced({ intonation: 13, weight: null })).read();
     expect(position).toBeCloseTo(500 / 9);
     expect(markers).toEqual({ pitch: 50, resonance: 50, intonation: 100 });
   });
@@ -76,10 +76,10 @@ describe('Meter', () => {
   });
 
   it('averages pitch, resonance and weight over the last 120 voiced frames', () => {
-    const meter = feed(new Meter(), 60, voiced({ pitch: 235, resonance: 1230, weight: -26 }));
-    feed(meter, 60, voiced({ pitch: 85, resonance: 950, weight: -10 }));
+    const meter = feed(new Meter(), 60, voiced({ pitch: 235, resonance: 1280, weight: 9 }));
+    feed(meter, 60, voiced({ pitch: 85, resonance: 955, weight: -3 }));
     feed(meter, 30, unvoiced);
-    feed(meter, 1, voiced({ pitch: 85, resonance: 950, weight: -10 }));
+    feed(meter, 1, voiced({ pitch: 85, resonance: 955, weight: -3 }));
     const { markers } = meter.read(); // 59 high, 61 low
     for (const measure of ['pitch', 'resonance', 'weight'] as const) expect(markers[measure]).toBeCloseTo(5900 / 120);
   });
@@ -90,8 +90,8 @@ describe('Meter', () => {
   });
 
   it('uses the latest intonation value, not an average', () => {
-    const meter = feed(new Meter(), 40, voiced({ intonation: 1 }));
-    expect(feed(meter, 1, voiced({ intonation: 11 })).read().markers.intonation).toBe(100);
+    const meter = feed(new Meter(), 40, voiced({ intonation: 4 }));
+    expect(feed(meter, 1, voiced({ intonation: 13 })).read().markers.intonation).toBe(100);
     expect(feed(meter, 1, voiced({ intonation: NaN })).read().markers.intonation).toBe(100);
     expect(feed(meter, 118, voiced({ intonation: null })).read().markers.intonation).toBe(100);
     expect(feed(meter, 1, voiced({ intonation: null })).read().markers).not.toHaveProperty('intonation');
@@ -102,7 +102,7 @@ describe('Meter', () => {
     const before = meter.read();
     feed(meter, 240, unvoiced); // 6 s
     for (let i = 0; i < 39; i++) expect(feed(meter, 1, voiced({ intonation: null })).read()).toEqual(before);
-    expect(feed(meter, 1, voiced({ intonation: 11 })).read().markers.intonation).toBe(100);
+    expect(feed(meter, 1, voiced({ intonation: 13 })).read().markers.intonation).toBe(100);
   });
 
   it('holds the reading after 0.3 s without speech', () => {

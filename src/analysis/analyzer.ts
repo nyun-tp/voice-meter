@@ -1,7 +1,8 @@
 import {
-  HOLD_AFTER_S,
   INTONATION_WINDOW_S,
+  MEDIAN_FORGET_AFTER_S,
   MEDIAN_MIN_VALUES,
+  MEDIAN_MIN_VALUES_AFTER_FORGET,
   MEDIAN_WINDOW_S,
   PITCH_STEP_S,
   RESONANCE_MIN_SAMPLE_RATE,
@@ -11,11 +12,11 @@ import type { Frame } from '../types';
 import { pitchSwing } from './intonation';
 import { dropIsolated, dropOctaveJump, PitchTracker } from './pitch';
 import { findFormants, formantSpacing } from './resonance';
-import { bandBalance } from './weight';
+import { h1h2 } from './weight';
 
 const MEDIAN_FRAMES = Math.round(MEDIAN_WINDOW_S / PITCH_STEP_S);
+const FORGET_FRAMES = Math.round(MEDIAN_FORGET_AFTER_S / PITCH_STEP_S);
 const INTONATION_FRAMES = Math.round(INTONATION_WINDOW_S / PITCH_STEP_S);
-const HOLD_FRAMES = Math.round(HOLD_AFTER_S / PITCH_STEP_S);
 
 // What one window says, before clean-up has seen the next one.
 interface Raw {
@@ -28,9 +29,9 @@ interface Voiced extends Raw {
   pitch: number;
 }
 
-function median(values: (number | null)[]): number | null {
+function median(values: (number | null)[], atLeast: number): number | null {
   const sorted = values.filter((v) => v !== null).sort((a, b) => a - b);
-  if (sorted.length < MEDIAN_MIN_VALUES) return null;
+  if (sorted.length < atLeast) return null;
   const middle = sorted.length >> 1;
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
@@ -46,8 +47,11 @@ export class Analyzer {
   private windows = 0; // windows read so far
   private previous: number | null = null; // raw pitch of the frame before `pending`
   private pending: Raw | undefined;
-  private silent = 0; // unvoiced frames since the last voiced one
-  private phrase = 0; // first frame after the last long silence; medians start there
+  // The latest voiced frames, MEDIAN_WINDOW_S of voice at most; only a long silence empties it.
+  private readonly recent: Voiced[] = [];
+  // Readings each median needs before it is shown, and whether it has ever been shown.
+  private readonly needed = { resonance: MEDIAN_MIN_VALUES, weight: MEDIAN_MIN_VALUES };
+  private readonly shown = { resonance: false, weight: false };
   // Cleaned voiced frames of the last INTONATION_WINDOW_S.
   private readonly history: Voiced[] = [];
 
@@ -86,35 +90,51 @@ export class Analyzer {
   private read(): Raw {
     const pitch = this.tracker.read(this.middle);
     if (pitch === null) return { pitch, resonance: null, weight: null };
+    const formants = findFormants(this.window, this.sampleRate);
     return {
       pitch,
-      resonance: this.hearsResonance ? formantSpacing(findFormants(this.window, this.sampleRate)) : null,
-      weight: bandBalance(this.window, this.sampleRate),
+      resonance: this.hearsResonance ? formantSpacing(formants) : null,
+      weight: h1h2(this.window, this.sampleRate, pitch, formants),
     };
+  }
+
+  private forget(): void {
+    this.recent.length = 0;
+    // A first reading is never made to wait longer.
+    for (const measure of ['resonance', 'weight'] as const) {
+      if (this.shown[measure]) this.needed[measure] = MEDIAN_MIN_VALUES_AFTER_FORGET;
+    }
+  }
+
+  private smoothed(measure: 'resonance' | 'weight'): number | null {
+    const value = median(this.recent.map((v) => v[measure]), this.needed[measure]);
+    if (value !== null) {
+      this.needed[measure] = MEDIAN_MIN_VALUES;
+      this.shown[measure] = true;
+    }
+    return value;
   }
 
   private frame(index: number, raw: Raw, next: number | null): Frame {
     const t = RESONANCE_WINDOW_S / 2 + index * PITCH_STEP_S;
     const pitch = dropIsolated(this.previous, dropOctaveJump(this.previous, raw.pitch, next), next);
     this.previous = raw.pitch;
-    if (pitch === null) {
-      this.silent++;
-      return { t, voiced: false, pitch, resonance: null, intonation: null, weight: null };
-    }
-    if (this.silent >= HOLD_FRAMES) this.phrase = index;
-    this.silent = 0;
+    if (pitch === null) return { t, voiced: false, pitch, resonance: null, intonation: null, weight: null };
 
-    const history = this.history;
-    history.push({ ...raw, pitch, index });
+    const { history, recent } = this;
+    const voiced = { ...raw, pitch, index };
+    if (recent.length && index - recent[recent.length - 1].index > FORGET_FRAMES) this.forget();
+    recent.push(voiced);
+    if (recent.length > MEDIAN_FRAMES) recent.shift();
+    history.push(voiced);
     while (history[0].index <= index - INTONATION_FRAMES) history.shift();
-    const recent = history.filter((v) => v.index > index - MEDIAN_FRAMES && v.index >= this.phrase);
     return {
       t,
       voiced: true,
       pitch,
-      resonance: median(recent.map((v) => v.resonance)),
+      resonance: this.smoothed('resonance'),
       intonation: pitchSwing(history.map((v) => v.pitch)),
-      weight: median(recent.map((v) => v.weight)),
+      weight: this.smoothed('weight'),
     };
   }
 }

@@ -2,15 +2,16 @@
 
 // Resonance: formants by Burg linear prediction.
 export const RESONANCE_WINDOW_S = 0.05;
-export const RESONANCE_SAMPLE_RATE = 11000;
-// Lower input rates cannot hold F4 (above 4 kHz) or the 5250 Hz low-pass below, so no formants are reported.
-export const RESONANCE_MIN_SAMPLE_RATE = 11000;
-export const RESONANCE_LOWPASS_HZ = 5250;
+// The highest frequency the formant finder models; LPC_ORDER / 2 formants are expected below it.
+export const RESONANCE_CEILING_HZ = 5250;
+export const RESONANCE_SAMPLE_RATE = 2 * RESONANCE_CEILING_HZ;
+// Lower input rates cannot fill the band up to the ceiling, so no formants are reported.
+export const RESONANCE_MIN_SAMPLE_RATE = RESONANCE_SAMPLE_RATE;
+export const RESONANCE_LOWPASS_HZ = (RESONANCE_CEILING_HZ * 21) / 22;
 export const RESONANCE_LOWPASS_HALF_WIDTH_S = 0.002;
-export const PREEMPHASIS_FROM_HZ = 50;
 export const LPC_ORDER = 10;
 export const FORMANT_MIN_HZ = 90;
-export const FORMANT_MAX_HZ = 5000;
+export const FORMANT_MAX_HZ = (RESONANCE_CEILING_HZ * 10) / 11;
 // Below about 1000, real F2s are dropped and F3 is counted as F2; from about 1500, spurious poles count as F1.
 export const FORMANT_MAX_BANDWIDTH_HZ = 1200;
 export const FORMANT_WEIGHTS = [0.5, 0.5, 1, 1]; // F1 to F4
@@ -36,26 +37,28 @@ export const FLOOR_START_DBFS = -60;
 export const FLOOR_START_S = 0.25;
 export const OCTAVE_JUMP_SEMITONES = 10;
 
-// Vocal weight: energy in the upper band over energy in the lower one, in dB.
-export const WEIGHT_LOW_FROM_HZ = 50;
-export const WEIGHT_SPLIT_HZ = 1000; // belongs to the upper band
-export const WEIGHT_HIGH_TO_HZ = 5000;
+// Weight gives no reading below this F1 to pitch ratio: F1 then sits among the two harmonics being compared,
+// where a small error in F1 or its width moves the result so far that it can come out reversed.
+export const WEIGHT_MIN_F1_PER_PITCH = 2.5;
 
 // Intonation: distance between two percentiles of the voiced pitches.
 export const SWING_PERCENTILES = [0.1, 0.9];
 export const SWING_MIN_VALUES = 40;
 
 // The frame stream, one frame per PITCH_STEP_S. Frame values look back this far.
-export const MEDIAN_WINDOW_S = 1; // resonance and weight
+export const MEDIAN_WINDOW_S = 2; // resonance and weight: this much voice, however long the pauses in it
 export const MEDIAN_MIN_VALUES = 5; // single windows can be off by a third
-export const INTONATION_WINDOW_S = 5;
+// A silence longer than this empties those 2 s, and the next values wait for this many readings.
+export const MEDIAN_FORGET_AFTER_S = 5;
+export const MEDIAN_MIN_VALUES_AFTER_FORGET = 20;
+export const INTONATION_WINDOW_S = 10; // of listening, pauses included
 
 // Scoring, from 0 (masculine) to 100 (feminine): [value, score] points by ascending value, flat past the ends.
 export const SCORE_POINTS = {
   pitch: [[85, 0], [145, 40], [175, 60], [235, 100]], // Hz
-  resonance: [[950, 0], [1230, 100]], // formant spacing, Hz
-  intonation: [[1, 0], [11, 100]], // semitones
-  weight: [[-26, 100], [-10, 0]], // band balance, dB
+  resonance: [[955, 0], [1280, 100]], // formant spacing, Hz
+  intonation: [[4, 0], [13, 100]], // semitones
+  weight: [[-3, 0], [9, 100]], // H1*-H2*, dB: heavy to light
 };
 // Scores from the first to the second, both included, are androgynous.
 export const ANDROGYNOUS_SCORES = [40, 60];
@@ -66,7 +69,7 @@ export const SUB_RANGE_FROM_HZ = { baritone: 100, tenor: 125, alto: 160, soprano
 export const METER_SHARES = { pitch: 40, resonance: 40, intonation: 10, weight: 10 };
 export const METER_FRAMES = 120; // voiced frames averaged
 export const METER_MIN_FRAMES = 40; // with pitch and resonance, before the first reading
-export const HOLD_AFTER_S = 0.3; // of silence: the meter holds, and the medians start over
+export const HOLD_AFTER_S = 0.3; // of silence: the meter holds, and the charts' smoothed lines break
 
 // How strongly things are drawn, from 0 to 1.
 export const BAND_ALPHA = 0.38; // zone bands behind the charts

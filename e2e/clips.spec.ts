@@ -760,8 +760,8 @@ const OTHER = {
 };
 
 /** Puts a clip with these stored scales straight into the database, then loads the page afresh. */
-async function plant(page: Page, stored: unknown): Promise<void> {
-  const values = { pitch: 200, resonance: 1180, intonation: 3, weight: -23 };
+async function plant(page: Page, stored: unknown, changed: { weight?: null } = {}): Promise<void> {
+  const values = { pitch: 200, resonance: 1180, intonation: 3, weight: -23, ...changed };
   const reading = { status: 'live', position: 80, zone: 'feminine', markers: { pitch: 80, resonance: 80 } };
   const frames = Array.from({ length: 80 }, (_, i) => ({ t: 0.025 * (i + 1), voiced: true, ...values }));
   const details = {
@@ -778,7 +778,13 @@ async function plant(page: Page, stored: unknown): Promise<void> {
     readings: frames.map(() => reading),
     config: stored,
   };
-  const wav = [...new Uint8Array(encodeWav([new Float32Array(96000)], 48000))];
+  await put(page, details);
+}
+
+/** Puts these details into the database, with silence for their sound, then loads the page afresh. */
+async function put(page: Page, details: { id: string; seconds: number; sampleRate: number }): Promise<void> {
+  const silence = new Float32Array(Math.round(details.seconds * details.sampleRate));
+  const wav = [...new Uint8Array(encodeWav([silence], details.sampleRate))];
   await page.goto('./');
   await expect(button(page, 'Start')).toBeVisible();
   await page.evaluate(
@@ -857,3 +863,52 @@ for (const [how, broken] of [
     expect(await stored(page)).toEqual({ details: [], sound: [] });
   });
 }
+
+// Recorded by the build of commit 673d100, whose weight was a band balance: lower was lighter.
+test('a real clip from an earlier version looks as it did, beside a new one', async ({ page }) => {
+  await put(page, JSON.parse(readFileSync(new URL('fixtures/clip-673d100.json', import.meta.url), 'utf8')));
+  await clips(page).click();
+  await expect(items(page)).toContainText(EARLIER);
+  await expect(items(page)).toContainText(/Pitch\s*185 Hz, alto range/);
+  await expect(items(page)).toContainText(/Resonance\s*1116 Hz, medium/);
+  await expect(items(page)).toContainText(/Intonation\s*5 semitones, flat/);
+  await expect(items(page)).toContainText(/Vocal weight \(estimate\)\s*-2 dB, heavy/);
+  await button(dialog(page), 'Play').click();
+  await expect(replayed(page)).toContainText(EARLIER);
+  await expect(button(page, 'Play')).toBeVisible({ timeout: 8000 });
+  await expect(chart(page, 'Pitch')).toHaveAccessibleName('Pitch chart: 171 Hz, alto range');
+  await expect(chart(page, 'Resonance')).toHaveAccessibleName('Resonance chart: 1116 Hz spacing, medium');
+  await expect(chart(page, 'Intonation')).toHaveAccessibleName('Intonation chart: 5 semitones, flat');
+  await expect(chart(page, 'Vocal weight')).toHaveAccessibleName('Vocal weight chart: -5 dB, heavy');
+  await button(page, 'Close').click();
+  await read(page);
+  await record(page);
+  await button(page, 'Stop').click();
+  await clips(page).click();
+  await expect(items(page)).toHaveCount(2);
+  await expect(items(page).first()).not.toContainText(EARLIER);
+  const [fresh] = await page.evaluate(
+    () =>
+      new Promise<any[]>((done) => {
+        indexedDB.open('voice-meter').onsuccess = (event) => {
+          const db = (event.target as IDBOpenDBRequest).result;
+          const all = db.transaction('details').objectStore('details').getAll();
+          all.onsuccess = () => done(all.result);
+        };
+      }),
+  ).then((all) => all.sort((a, b) => b.recordedAt - a.recordedAt));
+  expect(fresh.config.SCORE_POINTS).toEqual(config.SCORE_POINTS);
+});
+
+test('a clip with no weight reading lists, replays and saves it as none', async ({ page }) => {
+  await plant(page, config, { weight: null });
+  await clips(page).click();
+  await expect(items(page)).toContainText(/Vocal weight \(estimate\)\s*no reading/);
+  const files = await downloads(page, () => button(dialog(page), 'Save file').click());
+  const json = JSON.parse(readFileSync(await files.find((f) => f.suggestedFilename().endsWith('.json'))!.path(), 'utf8'));
+  expect(json.averages.weight).toBeNull();
+  expect(json.frames[0].weight).toBeNull();
+  await button(dialog(page), 'Play').click();
+  await expect(button(page, 'Play')).toBeVisible({ timeout: 8000 });
+  await expect(chart(page, 'Vocal weight')).toHaveAccessibleName('Vocal weight chart: no reading');
+});

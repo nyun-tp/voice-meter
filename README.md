@@ -10,6 +10,8 @@ All analysis runs in your browser, and nothing is sent anywhere. Sound is kept o
 
 While it listens, Record keeps up to a minute of sound together with the readings shown during it. After you tap Stop, Clips lists them: play one and the charts and meter move as they did live, with the charts starting empty, add a note, delete it, or use Save file to get the sound (WAV) and the numbers (JSON).
 
+A clip made with an earlier version of the app keeps the words and chart scales it was recorded with, and says "Measured with an earlier version". Its numbers may not compare with newer ones: vocal weight, for one, used to be measured in a different way.
+
 Closing or reloading the page loses a clip you are still recording; the browser may ask first, but do not count on it, least of all on a phone.
 
 Safari can erase a site's data after about a week without a visit, so use Save file for clips you want to keep.
@@ -20,10 +22,15 @@ Estimates of how a voice sounds at this moment, from a few measurements. They ar
 
 ## Known limits
 
-- Vocal weight depends a lot on the microphone, the room and how loud you are. It is labelled an estimate and counts for little on the meter.
+- Vocal weight depends on the microphone, the room and how you speak. It is labelled an estimate and counts for little on the meter.
+- Vocal weight is read from the two lowest harmonics of your voice. A microphone or room that cuts bass, or a very different pitch, can shift it. Raising your pitch by a few semitones makes it read lighter even if nothing else changed.
+- Vocal weight often has no reading on vowels like "ee" and "oo" at higher pitches. That is on purpose: it would be wrong there.
+- Intonation looks back over the last 10 seconds.
+- Resonance and vocal weight are averaged over about 2 seconds of voice, so they take a few seconds to follow a change. Pauses are not counted, so right after a short one they still show the voice from before it. After a silence of more than 5 seconds they start over.
+- Resonance follows a darker voice less than a brighter one, and a low voice may hardly read darker when you darken it.
 - Very low, creaky voice under 65 Hz is not charted.
 - A very quiet note held with no pauses can drop out after a few seconds.
-- A microphone with a sample rate under 11 kHz cannot show resonance, so the meter does not start.
+- A microphone with a sample rate under 10.5 kHz cannot show resonance, so the meter does not start.
 - A phone-quality Bluetooth headset can hide the resonance range, so the built-in mic or a wired one is better.
 - The app keeps the screen on while listening, where the browser allows it.
 

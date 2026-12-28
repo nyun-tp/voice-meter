@@ -1,35 +1,37 @@
-import FFT from 'fft.js';
-import { WEIGHT_HIGH_TO_HZ, WEIGHT_LOW_FROM_HZ, WEIGHT_SPLIT_HZ } from '../config';
+// Vocal weight is H1*-H2*: how far the first harmonic stands above the second, with the formants taken out.
+// It replaced the balance of energy above and below 1 kHz, which followed the vowel more than the voice.
 
-// Built once per window length, which stays the same from call to call.
-function prepare(length: number) {
-  const size = 2 ** Math.ceil(Math.log2(length));
-  const fft = new FFT(size);
-  return {
-    length,
-    size,
-    fft,
-    hann: Float64Array.from({ length }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (length - 1))),
-    input: new Float64Array(size), // zero past `length`
-    spectrum: fft.createComplexArray(),
-  };
+import { WEIGHT_MIN_F1_PER_PITCH } from '../config';
+
+// What one formant adds at `hz`, in dB over what it adds at 0 Hz (Iseli and Alwan, 2004).
+function lift(hz: number, formant: number, sampleRate: number): number {
+  const bandwidth = 80 + (120 * formant) / 5000; // the authors' estimate; measured ones are too noisy
+  const r = Math.exp((-Math.PI * bandwidth) / sampleRate);
+  const w = (2 * Math.PI * formant) / sampleRate;
+  const o = (2 * Math.PI * hz) / sampleRate;
+  const distance = (angle: number): number => 1 - 2 * r * Math.cos(angle) + r * r;
+  return 10 * Math.log10(distance(w) ** 2 / (distance(o + w) * distance(o - w)));
 }
-let cache: ReturnType<typeof prepare> | undefined;
 
-/** Energy from 1 to 5 kHz relative to 50 Hz to 1 kHz, in dB; null for silence or a rate that cannot hold 5 kHz. */
-export function bandBalance(window: Float32Array, sampleRate: number): number | null {
-  if (sampleRate < 2 * WEIGHT_HIGH_TO_HZ) return null;
-  if (cache?.length !== window.length) cache = prepare(window.length);
-  const { size, fft, hann, input, spectrum } = cache;
-  for (let i = 0; i < window.length; i++) input[i] = window[i] * hann[i];
-  fft.realTransform(spectrum, input);
-  const binHz = sampleRate / size;
-  let low = 0;
-  let high = 0;
-  for (let k = Math.ceil(WEIGHT_LOW_FROM_HZ / binHz); k * binHz <= WEIGHT_HIGH_TO_HZ; k++) {
-    const energy = spectrum[2 * k] ** 2 + spectrum[2 * k + 1] ** 2;
-    if (k * binHz < WEIGHT_SPLIT_HZ) low += energy;
-    else high += energy;
+// Power of a Hann-windowed window at one frequency.
+function powerAt(window: Float32Array, sampleRate: number, hz: number): number {
+  const step = (2 * Math.PI * hz) / sampleRate;
+  const taper = (2 * Math.PI) / (window.length - 1);
+  let re = 0;
+  let im = 0;
+  for (let i = 0; i < window.length; i++) {
+    const v = window[i] * (0.5 - 0.5 * Math.cos(taper * i));
+    re += v * Math.cos(step * i);
+    im += v * Math.sin(step * i);
   }
-  return low > 0 && high > 0 ? 10 * Math.log10(high / low) : null;
+  return re * re + im * im;
+}
+
+/** H1*-H2* in dB, higher is lighter; null without a pitch, two formants, sound, or F1 well above the pitch. */
+export function h1h2(window: Float32Array, sampleRate: number, pitch: number | null, formants: number[]): number | null {
+  if (pitch === null || formants.length < 2 || formants[0] < WEIGHT_MIN_F1_PER_PITCH * pitch) return null;
+  const level = (hz: number): number =>
+    formants.reduce((db, f) => db - lift(hz, f, sampleRate), 10 * Math.log10(powerAt(window, sampleRate, hz)));
+  const difference = level(pitch) - level(2 * pitch);
+  return Number.isFinite(difference) ? difference : null;
 }
