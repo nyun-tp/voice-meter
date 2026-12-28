@@ -73,6 +73,22 @@ describe('Meter', () => {
     expect(markers).toEqual({ pitch: 100, resonance: 50 });
   });
 
+  it('never jumps when weight comes or runs out', () => {
+    const high = { pitch: 235, resonance: 1280 }; // 100, against a weight of 0
+    const meter = new Meter();
+    let last: number | null = null;
+    let largest = 0;
+    for (const weight of [null, -3, null, -3]) {
+      for (let i = 0; i < 150; i++) {
+        const { position } = feed(meter, 1, voiced({ ...high, weight })).read();
+        if (position !== null && last !== null) largest = Math.max(largest, Math.abs(position - last));
+        last = position;
+      }
+    }
+    expect(largest).toBeGreaterThan(0);
+    expect(largest).toBeLessThanOrEqual(1);
+  });
+
   it('skips values that are not finite', () => {
     const meter = feed(new Meter(), 40);
     feed(meter, 1, voiced({ pitch: NaN, resonance: Infinity, weight: -Infinity }));

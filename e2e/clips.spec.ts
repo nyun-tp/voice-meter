@@ -386,6 +386,27 @@ test('on a touch device Save file shares the two files', async ({ browser, baseU
   await context.close();
 });
 
+test('a list asked for before Start does not open over the live session', async ({ page }) => {
+  await page.addInitScript(() => {
+    // Lets the test slow down what the database answers.
+    const done = Object.getOwnPropertyDescriptor(IDBTransaction.prototype, 'oncomplete')!;
+    Object.defineProperty(IDBTransaction.prototype, 'oncomplete', {
+      ...done,
+      set(this: IDBTransaction, handler: (event: Event) => void) {
+        done.set!.call(this, (event: Event) => setTimeout(() => handler.call(this, event), (window as any).slow ?? 0));
+      },
+    });
+  });
+  await oneClip(page);
+  await page.waitForTimeout(PRESS_DEBOUNCE_MS + 100);
+  await page.evaluate(() => ((window as any).slow = 1000));
+  await clips(page).click();
+  await button(page, 'Start').click();
+  await page.waitForTimeout(1500);
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(button(page, 'Stop')).toBeVisible();
+});
+
 test('storage that fails says so, and listening goes on', async ({ page }) => {
   await page.addInitScript(() => {
     IDBFactory.prototype.open = () => {

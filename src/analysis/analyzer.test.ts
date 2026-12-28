@@ -233,6 +233,18 @@ describe('Analyzer', () => {
     expect(meter.read().markers.resonance).toBeDefined();
   });
 
+  it('brings weight back after a long silence to a voice that rarely has a usable one', () => {
+    const vowel = (formants: number[], seconds: number): Float32Array =>
+      synthVoice({ f0: 230, formants, seconds, sampleRate: 16000 });
+    // 0.3 s of "ah" to 1.7 s of "ee": weight is usable in under a quarter of the frames.
+    const two = join(vowel([730, 1090, 2440, 3400, 4500], 0.3), vowel([270, 2290, 3010, 3600, 4500], 1.7));
+    const speech = join(two, two, two, two);
+    const frames = analyze(join(speech, new Float32Array(6 * 16000), speech), 16000);
+    const usable = (from: number, to: number) => frames.filter((f) => f.t > from && f.t < to && f.weight !== null);
+    expect(usable(0, 8).length).toBeGreaterThan(0);
+    expect(usable(16, 22).length).toBeGreaterThan(0);
+  });
+
   it('keeps bounded history over 30 minutes', () => {
     const rate = 16000;
     const analyzer = new Analyzer(rate);

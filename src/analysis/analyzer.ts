@@ -107,7 +107,9 @@ export class Analyzer {
   }
 
   private smoothed(measure: 'resonance' | 'weight'): number | null {
-    const value = median(this.recent.map((v) => v[measure]), this.needed[measure]);
+    // The longer wait lasts only until the window has filled: a voice with few usable values may never have that many.
+    const needed = this.recent.length < MEDIAN_FRAMES ? this.needed[measure] : MEDIAN_MIN_VALUES;
+    const value = median(this.recent.map((v) => v[measure]), needed);
     if (value !== null) {
       this.needed[measure] = MEDIAN_MIN_VALUES;
       this.shown[measure] = true;

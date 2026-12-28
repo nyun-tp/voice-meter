@@ -323,8 +323,10 @@ export function App() {
                   type="button"
                   onClick={() => {
                     clips.clearNotice();
-                    // Opened once read, so that a late answer cannot undo what is typed into it.
-                    void clips.refresh().then(() => setListing(true));
+                    // Opened once read, so that a late answer cannot undo what is typed into it,
+                    // unless Start was pressed meanwhile.
+                    const press = pressedAt.current;
+                    void clips.refresh().then(() => pressedAt.current === press && setListing(true));
                   }}
                 >
                   Clips ({clips.clips.length})

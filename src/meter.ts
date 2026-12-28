@@ -44,11 +44,14 @@ export class Meter {
     let sum = 0;
     let shares = 0;
     for (const measure of MEASURES) {
-      const value = mean(this.frames.map((f) => f[measure]));
+      const values = this.frames.map((f) => f[measure]).filter((v) => v !== null);
+      const value = mean(values);
       if (value === null) continue;
       markers[measure] = value;
-      sum += METER_SHARES[measure] * value;
-      shares += METER_SHARES[measure];
+      // Counted by how much of the window has it, so that it comes and goes without a jump.
+      const share = (METER_SHARES[measure] * values.length) / this.frames.length;
+      sum += share * value;
+      shares += share;
     }
     const position = shares ? sum / shares : null;
     return {
