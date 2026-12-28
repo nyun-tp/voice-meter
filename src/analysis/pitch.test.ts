@@ -186,13 +186,42 @@ describe('speech gate', () => {
     expect(share(inside)).toBeGreaterThan(0.8);
   });
 
-  it('raises the floor in a noisy room and forgets it after 10 s', () => {
+  it('raises the floor in a noisy room and lowers it again in a quiet one', () => {
     const tracker = new PitchTracker(RATE);
     const soft = tone(120, 1, -45).subarray(0, tracker.windowSize);
     readAll(tracker, atLevel(white(10), -30));
     expect(tracker.read(soft)).toBeNull();
-    readAll(tracker, new Float32Array(11 * RATE));
+    readAll(tracker, atLevel(white(11), -75));
     expect(tracker.read(soft)).not.toBeNull();
+  });
+
+  // The floor is a low percentile, so it is the quiet level that lasts the whole history.
+  it('remembers a quiet room for 8 s of noise and has forgotten it after 10 s', () => {
+    const tracker = new PitchTracker(RATE);
+    const soft = tone(120, 1, -45).subarray(0, tracker.windowSize);
+    const noise = atLevel(white(10), -30);
+    readAll(tracker, atLevel(white(10), -75));
+    readAll(tracker, noise.subarray(0, 8 * RATE));
+    expect(tracker.read(soft)).not.toBeNull();
+    readAll(tracker, noise.subarray(8 * RATE));
+    expect(tracker.read(soft)).toBeNull();
+  });
+
+  it('keeps the floor after digital zeros, as some microphones send at start-up', () => {
+    const tracker = new PitchTracker(RATE);
+    readAll(tracker, new Float32Array(2 * RATE));
+    expect(voiced(readAll(tracker, tone(120, 12, -65)))).toBe(0);
+  });
+
+  it('is not affected by a NaN window, or by many', () => {
+    const tracker = new PitchTracker(RATE);
+    const control = new PitchTracker(RATE);
+    const broken = new Float32Array(tracker.windowSize).fill(NaN);
+    const speech = atLevel(synthVoice({ f0: 180, formants: tube(1090), seconds: 1, sampleRate: RATE }), -38);
+    expect(tracker.read(broken)).toBeNull();
+    expect(readAll(tracker, speech)).toEqual(readAll(control, speech));
+    for (let i = 0; i < 400; i++) tracker.read(broken);
+    expect(tracker.read(speech.subarray(0, tracker.windowSize))).not.toBeNull();
   });
 });
 

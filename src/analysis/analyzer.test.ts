@@ -1,0 +1,129 @@
+import { describe, expect, it } from 'vitest';
+import { synthVoice, tube } from '../../test/synth';
+import type { Frame } from '../types';
+import { Analyzer } from './analyzer';
+import { PitchTracker } from './pitch';
+
+const voice = (sampleRate: number, seconds: number, f0 = 200, spacing = 1090): Float32Array =>
+  synthVoice({ f0, formants: tube(spacing), seconds, sampleRate });
+
+const join = (...parts: Float32Array[]): Float32Array => {
+  const out = new Float32Array(parts.reduce((sum, p) => sum + p.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.length;
+  }
+  return out;
+};
+
+const analyze = (samples: Float32Array, sampleRate: number, batch = 512): Frame[] => {
+  const analyzer = new Analyzer(sampleRate);
+  const frames: Frame[] = [];
+  for (let at = 0; at < samples.length; at += batch) frames.push(...analyzer.push(samples.subarray(at, at + batch)));
+  return frames;
+};
+
+const median = (values: number[]): number => [...values].sort((a, b) => a - b)[values.length >> 1];
+const within = (measured: number, expected: number, share: number): void =>
+  expect(Math.abs(measured / expected - 1)).toBeLessThanOrEqual(share);
+const nulls = { voiced: false, pitch: null, resonance: null, intonation: null, weight: null };
+
+describe('Analyzer', () => {
+  it('emits 40 frames a second whatever the batch size', () => {
+    const samples = voice(48000, 3);
+    const frames = analyze(samples, 48000, 128);
+    expect(analyze(samples, 48000, 512)).toEqual(frames);
+    expect(analyze(samples, 48000, 5000)).toEqual(frames);
+    expect(frames.length).toBeGreaterThanOrEqual(118);
+    expect(frames.length).toBeLessThanOrEqual(120);
+    frames.slice(1).forEach((frame, i) => expect(frame.t - frames[i].t).toBeCloseTo(0.025, 9));
+  });
+
+  it('does not drift at 44.1 kHz, where the hop is not a whole number', () => {
+    const frames = analyze(new Float32Array(60 * 44100), 44100);
+    expect(frames).toHaveLength(2398);
+    expect(frames.at(-1)!.t).toBeCloseTo(0.025 + 2397 * 0.025, 9);
+  });
+
+  it.each([16000, 24000, 44100, 48000])('agrees at %i Hz', (rate) => {
+    const frames = analyze(voice(rate, 3), rate);
+    within(median(frames.flatMap((f) => f.pitch ?? [])), 200, 0.01);
+    within(frames.at(-1)!.resonance!, 1090, 0.03);
+  });
+
+  it('reports medians from the 5th voiced frame and intonation from the 40th', () => {
+    const frames = analyze(voice(48000, 2), 48000);
+    expect(frames.slice(0, 40).every((f) => f.voiced)).toBe(true);
+    expect(frames.findIndex((f) => f.resonance !== null)).toBe(4);
+    expect(frames.findIndex((f) => f.weight !== null)).toBe(4);
+    expect(frames.findIndex((f) => f.intonation !== null)).toBe(39);
+  });
+
+  it('takes medians over the last 1 s and intonation over the last 5 s', () => {
+    const frames = analyze(join(voice(48000, 2, 150, 1000), voice(48000, 7, 200, 1180)), 48000);
+    const at = (t: number): Frame => frames.find((f) => f.t >= t)!;
+    within(at(1.9).resonance!, 1000, 0.03);
+    within(at(3.1).resonance!, 1180, 0.03);
+    expect(at(6).intonation).toBeGreaterThan(4); // 150 to 200 Hz is 5 semitones
+    expect(at(7.5).intonation).toBeLessThan(0.5);
+  });
+
+  it('gives pure zeros unvoiced frames with no NaN', () => {
+    const frames = analyze(new Float32Array(2 * 48000), 48000);
+    expect(frames).toHaveLength(78);
+    for (const frame of frames) expect(frame).toEqual({ t: frame.t, ...nulls });
+  });
+
+  it('leaves a gap for a pause', () => {
+    const frames = analyze(join(voice(48000, 1), new Float32Array(24000), voice(48000, 1)), 48000);
+    for (const frame of frames) {
+      if (frame.t > 1.03 && frame.t < 1.47) expect(frame).toEqual({ t: frame.t, ...nulls });
+      else if (frame.t < 0.97 || frame.t > 1.53) expect(frame.voiced).toBe(true);
+    }
+  });
+
+  it('keeps nothing from a frame that clean-up drops', () => {
+    const rate = 48000;
+    // One 30 ms burst filling the pitch window of frame 8, then 0.4 s of silence and a voice.
+    const start = 0.21 * rate;
+    const lead = new Float32Array(0.625 * rate);
+    lead.set(voice(rate, 0.03), start);
+    const tracker = new PitchTracker(rate);
+    const raw = (at: number) => tracker.read(lead.subarray(at, at + tracker.windowSize));
+    expect(raw(start - 0.025 * rate)).toBeNull();
+    expect(raw(start)).not.toBeNull();
+    expect(raw(start + 0.025 * rate)).toBeNull();
+
+    const frames = analyze(join(lead, voice(rate, 1)), rate);
+    expect(frames.filter((f) => f.t < 0.6).some((f) => f.voiced)).toBe(false);
+    const first = frames.findIndex((f) => f.voiced);
+    expect(frames.findIndex((f) => f.resonance !== null)).toBe(first + 4);
+    expect(frames.findIndex((f) => f.weight !== null)).toBe(first + 4);
+  });
+
+  it('keeps bounded history over 30 minutes', () => {
+    const rate = 16000;
+    const analyzer = new Analyzer(rate);
+    // 10 s: speech with a pause, so that both voiced and unvoiced paths run.
+    const loop = join(voice(rate, 2), new Float32Array(8 * rate));
+    let last: Frame | undefined;
+    for (let i = 0; i < 180; i++) last = analyzer.push(loop).at(-1);
+    expect(last!.t).toBeCloseTo(1800, 0);
+
+    const seen = new Set<object>();
+    const check = (value: unknown): void => {
+      if (typeof value !== 'object' || value === null || seen.has(value)) return;
+      seen.add(value);
+      // Numbers may fill 10 s of samples (FFT tables included), per-frame records 10 s of frames.
+      if (ArrayBuffer.isView(value)) expect((value as Float32Array).length).toBeLessThanOrEqual(10 * rate);
+      else {
+        if (Array.isArray(value)) expect(value.length).toBeLessThanOrEqual(typeof value[0] === 'object' ? 400 : 10 * rate);
+        expect(value instanceof Map || value instanceof Set).toBe(false);
+        Object.values(value).forEach(check);
+      }
+    };
+    check(analyzer);
+    expect(seen.size).toBeGreaterThan(3);
+  }, 120_000);
+});

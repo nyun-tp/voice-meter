@@ -45,6 +45,11 @@ export const WEIGHT_HIGH_TO_HZ = 5000;
 export const SWING_PERCENTILES = [0.1, 0.9];
 export const SWING_MIN_VALUES = 40;
 
+// The frame stream, one frame per PITCH_STEP_S. Frame values look back this far.
+export const MEDIAN_WINDOW_S = 1; // resonance and weight
+export const MEDIAN_MIN_VALUES = 5; // single windows can be off by a third
+export const INTONATION_WINDOW_S = 5;
+
 // Scoring, from 0 (masculine) to 100 (feminine): [value, score] points by ascending value, flat past the ends.
 export const SCORE_POINTS = {
   pitch: [[85, 0], [145, 40], [175, 60], [235, 100]], // Hz

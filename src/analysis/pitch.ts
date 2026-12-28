@@ -41,9 +41,10 @@ export class PitchTracker {
   read(window: Float32Array): number | null {
     let squares = 0;
     for (const v of window) squares += v * v;
+    // Digital zeros (some microphones send them at start-up) and NaN say nothing about the room.
+    if (!(squares > 0)) return null;
     const level = 10 * Math.log10(squares / window.length);
     const floor = this.floor();
-    // Digital zeros are -Infinity dB; they are stored as the lowest floor.
     this.levels[this.reads++ % this.levels.length] = Math.max(level, FLOOR_MIN_DBFS);
     if (!(level > floor + SPEECH_ABOVE_FLOOR_DB)) return null;
     const [hz, clarity] = this.detector.findPitch(this.lowpass(window), this.sampleRate);
