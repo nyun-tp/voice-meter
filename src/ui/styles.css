@@ -1,7 +1,7 @@
-/* Colors come from draw.ts's COLORS, set as custom properties by main.tsx. */
+/* Colors and the font stack come from draw.ts, set as custom properties by main.tsx. */
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html { background: var(--page); color: var(--text); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-body { font-family: ui-rounded, 'Nunito Variable', system-ui, sans-serif; line-height: 1.35; }
+body { font-family: var(--font); line-height: 1.35; }
 
 .app {
   --gap: 12px;
@@ -9,7 +9,7 @@ body { font-family: ui-rounded, 'Nunito Variable', system-ui, sans-serif; line-h
   flex-direction: column;
   gap: var(--gap);
   max-width: 1180px;
-  min-height: 100dvh;
+  height: 100dvh; /* the meter stays put; charts that do not fit scroll under it */
   margin: 0 auto;
   padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
     max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
@@ -69,10 +69,13 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   padding: 0 6px;
 }
 
-.charts.even { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); }
+.charts { flex: 1; min-height: 160px; overflow-y: auto; gap: var(--gap); border-radius: 18px; }
+.charts:focus-visible { outline-offset: -3px; }
+.charts > * { flex: none; }
+.charts.even { display: grid; grid-template-columns: 1fr 1fr; align-content: start; }
 .even .plot { height: clamp(140px, 26dvh, 260px); }
-.charts.focus { flex: 1; display: flex; flex-direction: column; gap: var(--gap); }
-.focus .pitch { flex: 1; }
+.charts.focus { display: flex; flex-direction: column; }
+.focus .pitch { flex: 1 0 auto; }
 .focus .pitch .plot { flex: 1; min-height: 150px; }
 /* Shared rows keep the three small plots level when a title wraps. */
 .trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, auto); column-gap: var(--gap); }
@@ -81,6 +84,8 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .value { font-size: 12px; color: var(--textSecondary); font-variant-numeric: tabular-nums; }
 .value span { display: block; white-space: nowrap; }
 .small .plot { height: clamp(96px, 15dvh, 150px); }
+
+.debug { max-width: 1180px; margin: 0 auto; padding: 16px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 @media (max-width: 599px) {
   .app {
@@ -96,15 +101,20 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   .panel { border-radius: 18px; padding: 8px 10px; }
   .word { font-size: 24px; }
 
-  /* Even view: the meter stays put and the charts scroll under it. */
-  .app[data-view='even'] { height: 100dvh; }
-  .charts.even { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; border-radius: 18px; }
-  .charts.even .panel { flex: none; }
+  .charts.even { display: flex; flex-direction: column; }
   .even .plot { height: 140px; }
-  .charts.even:focus-visible { outline-offset: -3px; }
 
   .trio { column-gap: 6px; }
   .chart.small { padding: 6px; border-radius: 16px; }
   .small h2 { font-size: 12px; }
   .small .tag { font-size: 10px; padding: 0 4px; }
+}
+
+/* A phone on its side: too short to stack, so the meter sits beside the charts. */
+@media (max-height: 500px) and (min-width: 600px) {
+  .app { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  header { grid-column: 1 / -1; }
+  .meter { align-self: start; }
+  .charts.even { display: flex; flex-direction: column; }
+  .even .plot { height: 140px; }
 }

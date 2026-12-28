@@ -4,6 +4,7 @@ import { Mic, MicFailure } from '../audio/mic';
 import { CHART_SECONDS, RESONANCE_MIN_SAMPLE_RATE } from '../config';
 import { Meter } from '../meter';
 import type { Frame, FromWorker, MeterReading, MicError, StopReason, ToWorker } from '../types';
+import { DEBUG, Probe } from './debug';
 
 export type AppState =
   | { kind: 'idle' }
@@ -21,6 +22,7 @@ export function useVoice() {
   const [state, setState] = useState<AppState>({ kind: 'idle' });
   const [lowQuality, setLowQuality] = useState(false); // the mic's rate cannot carry resonance
   const [meter] = useState(() => new Meter());
+  const [probe] = useState(() => (DEBUG ? new Probe() : null));
   const frames = useRef<Frame[]>([]); // last CHART_SECONDS
   const reading = useRef<MeterReading>(meter.read());
   const session = useRef<Session | null>(null);
@@ -31,6 +33,7 @@ export function useVoice() {
     session.current = null;
     run.worker?.terminate();
     run.mic.stop();
+    if (next.kind === 'stopped') probe?.stopped(next.reason);
     setState(next);
   };
 
@@ -38,17 +41,21 @@ export function useVoice() {
     if (session.current) return;
     const mic: Mic = new Mic({
       onSamples: (samples) => {
+        probe?.heard(samples); // before the buffer is transferred away
         run.worker?.postMessage({ type: 'samples', samples } satisfies ToWorker, [samples.buffer]);
       },
       onStop: (reason) => end(run, { kind: 'stopped', reason }),
     });
     const run: Session = { mic };
-    const fail = (error: unknown): void =>
+    const fail = (error: unknown): void => {
+      if (session.current === run) probe?.failed(error);
       end(run, { kind: 'error', error: error instanceof MicFailure ? error.kind : 'unsupported' });
+    };
     session.current = run;
     frames.current = [];
     meter.reset();
     reading.current = meter.read();
+    probe?.started();
 
     let opening: ReturnType<Mic['start']>;
     let worker: Worker;
@@ -61,7 +68,9 @@ export function useVoice() {
       return;
     }
     run.worker = worker;
-    worker.onerror = worker.onmessageerror = () => fail(null);
+    // A worker that cannot load reports no message.
+    worker.onerror = (event) => fail(event.message || 'the worker failed to load');
+    worker.onmessageerror = () => fail('the worker sent something unreadable');
     worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
       if (session.current !== run) return;
       for (const frame of data.frames) {
@@ -77,6 +86,7 @@ export function useVoice() {
       if (!info || session.current !== run) return;
       worker.postMessage({ type: 'start', sampleRate: info.sampleRate } satisfies ToWorker);
       setLowQuality(info.sampleRate < RESONANCE_MIN_SAMPLE_RATE);
+      probe?.opened(info);
       setState({ kind: 'listening' });
     }, fail);
   };
@@ -98,5 +108,5 @@ export function useVoice() {
     // Both only read refs and state setters, so the first render's copies stay good.
   }, []);
 
-  return { state, lowQuality, start, stop, frames, reading };
+  return { state, lowQuality, start, stop, frames, reading, probe };
 }

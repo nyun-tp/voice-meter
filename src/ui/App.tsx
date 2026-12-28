@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { CHART_SECONDS, FONT_WAIT_MS, TEXT_REFRESH_MS } from '../config';
 import { score, subRange, zoneOf } from '../scoring';
 import type { Frame, Measure, MeterReading, MicError, StopReason, Zone } from '../types';
+import type { Probe } from './debug';
 import { drawChart, drawMeter, ENDS, FONT_FAMILY, METER_HEIGHT } from './draw';
 import { liveValue, runs } from './markers';
 import { useVoice, type AppState } from './useVoice';
@@ -163,6 +164,34 @@ function Chart({ measure, small = false, frames, ...canvas }: Drawing & { measur
   );
 }
 
+/** Refreshes whatever reads from refs a few times a second while `on`. */
+function useTicking(on: boolean): void {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!on) return;
+    const timer = setInterval(() => setTick((n) => n + 1), TEXT_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [on]);
+}
+
+/** Whether the element's content is taller than it is, so it needs to be reachable by keyboard. */
+function useScrolls(view: View) {
+  const ref = useRef<HTMLElement>(null);
+  const [scrolls, setScrolls] = useState(false);
+  useEffect(() => {
+    const element = ref.current!;
+    const observer = new ResizeObserver(() => setScrolls(element.scrollHeight - element.clientHeight > 1));
+    for (const each of [element, ...element.children]) observer.observe(each);
+    return () => observer.disconnect();
+  }, [view]);
+  return [ref, scrolls] as const;
+}
+
+function DebugPanel({ probe, state }: { probe: Probe; state: AppState['kind'] }) {
+  useTicking(true);
+  return <pre className="debug">{probe.report(state)}</pre>;
+}
+
 function meterLabel({ zone, markers }: MeterReading): string {
   if (!zone) return 'Meter: no reading yet';
   const each = (Object.keys(markers) as Measure[]).map((m) => `${NAMES[m]} ${ZONE_WORDS[zoneOf(markers[m]!)]}`);
@@ -170,18 +199,15 @@ function meterLabel({ zone, markers }: MeterReading): string {
 }
 
 export function App() {
-  const { state, lowQuality, start, stop, frames, reading } = useVoice();
+  const { state, lowQuality, start, stop, frames, reading, probe } = useVoice();
   const [view, setView] = useState(savedView);
   const ready = useCanvasFont();
   const listening = state.kind === 'listening';
 
-  // Frames arrive in refs; the text catches up a few times a second.
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    if (!listening) return;
-    const timer = setInterval(() => setTick((n) => n + 1), TEXT_REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [listening]);
+  const running = listening || state.kind === 'starting'; // Stop also cancels the permission prompt
+  const [charts, scrolls] = useScrolls(view);
+  // Frames arrive in refs; the text catches up with them.
+  useTicking(listening);
 
   const { zone, status } = reading.current;
   const stopped = state.kind === 'stopped' && state.reason !== 'user' ? STOPPED[state.reason] : null;
@@ -203,48 +229,63 @@ export function App() {
   };
 
   return (
-    <div className="app" data-view={view}>
-      <header>
-        <h1>voice meter</h1>
-        <div className="switch" role="group" aria-label="View">
-          {VIEWS.map(([id, label]) => (
-            <button key={id} type="button" aria-pressed={view === id} onClick={() => choose(id)}>
-              {label}
-            </button>
-          ))}
-        </div>
-        <button type="button" className="go" onClick={() => (listening ? stop() : start())}>
-          {listening ? 'Stop' : 'Start'}
-        </button>
-      </header>
-      <section className="panel meter" aria-labelledby="meter-title">
-        <h2 id="meter-title">Your voice right now</h2>
-        <p className={isWord ? `headline word ${status}` : 'headline'} aria-live="polite">
-          {headline}
-        </p>
-        <p className="notice" role="status">
-          {isWord && stopped}
-        </p>
-        <div className="plot" style={{ height: METER_HEIGHT }}>
-          <Canvas
-            {...drawing}
-            label={meterLabel(reading.current)}
-            draw={(ctx, w, h) => drawMeter(ctx, w, h, reading.current)}
-          />
-        </div>
-      </section>
-      <main className={`charts ${view}`} aria-label="Charts" tabIndex={view === 'even' ? 0 : undefined}>
-        {view === 'even' ? (
-          (['pitch', 'resonance', 'intonation', 'weight'] as const).map((measure) => chart(measure))
-        ) : (
-          <>
-            {chart('pitch')}
-            <div className="trio">
-              {(['resonance', 'intonation', 'weight'] as const).map((measure) => chart(measure, true))}
-            </div>
-          </>
-        )}
-      </main>
-    </div>
+    <>
+      <div className="app">
+        <header>
+          <h1>voice meter</h1>
+          <div className="switch" role="group" aria-label="View">
+            {VIEWS.map(([id, label]) => (
+              <button key={id} type="button" aria-pressed={view === id} onClick={() => choose(id)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="go"
+            onClick={(event) => {
+              // The second half of a double tap on Start is not a wish to cancel.
+              if (state.kind === 'starting' && event.detail > 1) return;
+              if (running) stop();
+              else start();
+            }}
+          >
+            {running ? 'Stop' : 'Start'}
+          </button>
+        </header>
+        <section className="panel meter" aria-labelledby="meter-title">
+          <h2 id="meter-title">Your voice right now</h2>
+          <p className={isWord ? `headline word ${status}` : 'headline'} aria-live="polite">
+            {headline}
+          </p>
+          <p className="notice" role="status">
+            {isWord && stopped}
+          </p>
+          <div className="plot" style={{ height: METER_HEIGHT }}>
+            <Canvas
+              {...drawing}
+              label={meterLabel(reading.current)}
+              draw={(ctx, w, h) => {
+                drawMeter(ctx, w, h, reading.current);
+                if (listening) probe?.drew(frames.current[frames.current.length - 1]?.t);
+              }}
+            />
+          </div>
+        </section>
+        <main ref={charts} className={`charts ${view}`} aria-label="Charts" tabIndex={scrolls ? 0 : undefined}>
+          {view === 'even' ? (
+            (['pitch', 'resonance', 'intonation', 'weight'] as const).map((measure) => chart(measure))
+          ) : (
+            <>
+              {chart('pitch')}
+              <div className="trio">
+                {(['resonance', 'intonation', 'weight'] as const).map((measure) => chart(measure, true))}
+              </div>
+            </>
+          )}
+        </main>
+      </div>
+      {probe && <DebugPanel probe={probe} state={state.kind} />}
+    </>
   );
 }
