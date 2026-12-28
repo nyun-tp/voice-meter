@@ -1,52 +1,10 @@
 import { readFileSync } from 'node:fs';
-import { chromium, expect, test as base, type Page } from '@playwright/test';
+import { chromium, expect, type Page } from '@playwright/test';
 import { PRESS_DEBOUNCE_MS } from '../src/config';
+import { button, expected, hide, LANDSCAPE, listen, meter, PHONE, read, test, watch, word } from './page';
 import { fakeMic } from './voices';
 
-// Any console error or CSP violation fails the test.
-function watch(page: Page, errors: string[]): void {
-  page.on('console', (message) => {
-    if (message.type() === 'error' || /content security policy/i.test(message.text())) errors.push(message.text());
-  });
-  page.on('pageerror', (error) => errors.push(String(error)));
-}
-
-const test = base.extend<{ errors: string[] }>({
-  errors: [
-    async ({ page }, use) => {
-      const errors: string[] = [];
-      watch(page, errors);
-      await use(errors);
-      expect(errors).toEqual([]);
-    },
-    { auto: true },
-  ],
-});
-
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-const meter = (page: Page) => page.getByRole('region', { name: 'Your voice right now' });
-const word = (page: Page) => meter(page).locator('[aria-live]');
 const pitchCard = (page: Page) => page.getByRole('region', { name: 'Pitch', exact: true });
-const PHONE = { width: 390, height: 664 };
-const LANDSCAPE = { width: 844, height: 390 };
-
-/** Removes the one console message a test causes on purpose; anything else still fails it. */
-function expected(errors: string[], message: RegExp): void {
-  const others = errors.filter((e) => !message.test(e));
-  expect(errors.length).toBeGreaterThan(others.length);
-  errors.splice(0, errors.length, ...others);
-}
-
-async function listen(page: Page): Promise<void> {
-  await page.goto('./');
-  await button(page, 'Start').click();
-  await expect(button(page, 'Stop')).toBeVisible();
-}
-
-async function read(page: Page): Promise<void> {
-  await listen(page);
-  await expect(word(page)).toHaveText('Feminine', { timeout: 5000 });
-}
 
 /** Counts workers and mic tracks that are still running. */
 async function spy(page: Page): Promise<() => Promise<{ opened: number; live: number; workers: number; made: number }>> {
@@ -116,12 +74,6 @@ const frames = (page: Page, count: number) =>
       }),
     count,
   );
-
-const hide = (page: Page) =>
-  page.evaluate(() => {
-    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
-    document.dispatchEvent(new Event('visibilitychange'));
-  });
 
 const debug = (page: Page) => page.locator('pre.debug');
 

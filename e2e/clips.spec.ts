@@ -1,0 +1,452 @@
+import { readFileSync } from 'node:fs';
+import { expect, type Download, type Locator, type Page } from '@playwright/test';
+import { CLIP_MAX_SECONDS } from '../src/config';
+import { button, hide, LANDSCAPE, listen, meter, PHONE, read, test, word } from './page';
+
+const finish = (page: Page) => page.getByRole('button', { name: /^Finish \d:\d\d$/ });
+const clips = (page: Page) => page.getByRole('button', { name: /^Clips \(\d+\)$/ });
+const dialog = (page: Page) => page.getByRole('dialog', { name: 'Clips' });
+const items = (page: Page) => dialog(page).getByRole('listitem');
+const elapsed = (page: Page) => meter(page).getByText(/^\d:\d\d \/ \d:\d\d$/);
+const TOO_SHORT = 'Clip too short to keep. Record at least 1 second.';
+const NOT_SAVED = "Couldn't save the clip. Storage may be full or turned off.";
+
+/** Records while listening; the clip is at least `ms` long. */
+async function record(page: Page, ms = 1600): Promise<void> {
+  await button(page, 'Record').click();
+  await page.waitForTimeout(ms);
+  await finish(page).click();
+}
+
+async function oneClip(page: Page, ms?: number): Promise<void> {
+  await read(page);
+  await record(page, ms);
+  await button(page, 'Stop').click();
+  await expect(clips(page)).toHaveText('Clips (1)');
+}
+
+/** Everything in the database: clip details, and how many bytes of sound each has. */
+const stored = (page: Page) =>
+  page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((done, fail) => {
+      const request = indexedDB.open('voice-meter');
+      request.onupgradeneeded = () => request.transaction!.abort(); // absent stays absent
+      request.onsuccess = () => done(request.result);
+      request.onerror = () => fail(request.error);
+    }).catch(() => null);
+    if (!db) return { details: [] as any[], sound: [] as number[] };
+    const all = (name: string) =>
+      new Promise<any[]>((done) => {
+        const request = db.transaction(name).objectStore(name).getAll();
+        request.onsuccess = () => done(request.result);
+      });
+    const details = await all('details');
+    const sound = (await all('audio')).map((a) => a.wav.byteLength as number);
+    db.close();
+    return { details, sound };
+  });
+
+/** A digest of a canvas's pixels. The bytes of toDataURL can differ between two identical pictures. */
+const pixels = (canvas: Locator) =>
+  canvas.evaluate(async (c) => {
+    const { width, height } = c as HTMLCanvasElement;
+    const { data } = (c as HTMLCanvasElement).getContext('2d')!.getImageData(0, 0, width, height);
+    return new Uint8Array(await crypto.subtle.digest('SHA-256', data)).join();
+  });
+
+const ZONE_WORDS: Record<string, string> = { masculine: 'Masculine', androgynous: 'Androgynous', feminine: 'Feminine' };
+
+test('record, finish, list, and still there after a reload', async ({ page }) => {
+  await read(page);
+  const height = (await meter(page).boundingBox())!.height;
+  await button(page, 'Record').click();
+  await expect(finish(page)).toHaveText('Finish 0:01', { timeout: 3000 });
+  expect((await meter(page).boundingBox())!.height).toBe(height);
+  await finish(page).click();
+  await expect(button(page, 'Record')).toBeVisible();
+  await expect(clips(page)).toHaveCount(0); // not while listening
+  await button(page, 'Stop').click();
+  await expect(clips(page)).toHaveText('Clips (1)');
+  await page.reload();
+  await clips(page).click();
+  await expect(items(page)).toHaveCount(1);
+  await expect(items(page)).toContainText(/0:0[12]/);
+  await expect(items(page)).toContainText('Feminine');
+  await expect(items(page)).toContainText(/Pitch\s*\d+ Hz/);
+  await expect(items(page)).toContainText(/Resonance\s*\d+ Hz/);
+  await expect(items(page)).toContainText(/Intonation\s*\d+ semitones?/);
+  await expect(items(page)).toContainText(/Vocal weight \(estimate\)\s*-?\d+ dB/);
+  const { details, sound } = await stored(page);
+  expect(sound).toEqual([44 + 2 * Math.round(details[0].seconds * details[0].sampleRate)]);
+  expect(details[0].frames.length).toBeGreaterThan(30);
+  expect(details[0].readings).toHaveLength(details[0].frames.length);
+});
+
+test('without a tap on Record nothing is kept', async ({ page }) => {
+  await read(page);
+  await page.waitForTimeout(1500);
+  await button(page, 'Stop').click();
+  await expect(button(page, 'Start')).toBeVisible();
+  await expect(clips(page)).toHaveCount(0);
+  expect(await stored(page)).toEqual({ details: [], sound: [] });
+  expect(await page.evaluate(() => [Object.keys(localStorage), Object.keys(sessionStorage), document.cookie])).toEqual([[], [], '']);
+});
+
+test('under a second is discarded and says so', async ({ page }) => {
+  await read(page);
+  await record(page, 200);
+  await expect(meter(page)).toContainText(TOO_SHORT);
+  await button(page, 'Record').click();
+  await expect(meter(page)).not.toContainText(TOO_SHORT);
+  await finish(page).click();
+  await button(page, 'Record').click();
+  await button(page, 'Stop').click(); // ending the session says it too
+  await expect(meter(page)).toContainText(TOO_SHORT);
+  await expect(clips(page)).toHaveCount(0);
+  expect(await stored(page)).toEqual({ details: [], sound: [] });
+});
+
+for (const [how, end] of [
+  ['Stop', (page: Page) => button(page, 'Stop').click()],
+  ['leaving the page', hide],
+] as const) {
+  test(`${how} during a recording keeps what there was`, async ({ page }) => {
+    await read(page);
+    await button(page, 'Record').click();
+    await page.waitForTimeout(1500);
+    await end(page);
+    await expect(clips(page)).toHaveText('Clips (1)');
+    const { details } = await stored(page);
+    expect(details[0].seconds).toBeGreaterThanOrEqual(1.2);
+  });
+}
+
+test('recording finishes by itself at the time limit', async ({ page }) => {
+  // Each batch of sound arrives many times over, so a minute passes in seconds.
+  await page.addInitScript(() => {
+    window.AudioWorkletNode = class extends AudioWorkletNode {
+      constructor(context: BaseAudioContext, name: string) {
+        super(context, name);
+        const port = this.port;
+        Object.defineProperty(this, 'port', {
+          value: {
+            set onmessage(handle: (event: { data: Float32Array }) => void) {
+              port.onmessage = ({ data }) => {
+                for (let i = 0; i < 25; i++) handle({ data: data.slice() });
+              };
+            },
+          },
+        });
+      }
+    };
+  });
+  await listen(page);
+  await button(page, 'Record').click();
+  await expect(button(page, 'Record')).toBeVisible({ timeout: 15_000 });
+  await button(page, 'Stop').click();
+  await expect(clips(page)).toHaveText('Clips (1)');
+  const { details, sound } = await stored(page);
+  expect(details[0].seconds).toBe(CLIP_MAX_SECONDS);
+  expect(sound).toEqual([44 + 2 * CLIP_MAX_SECONDS * details[0].sampleRate]);
+});
+
+test('a tone sits at the same moment in the sound and in the frames', async ({ page }) => {
+  // A mic that is silent until told to sound.
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const context = new AudioContext();
+      const tone = context.createOscillator();
+      tone.type = 'sawtooth';
+      tone.frequency.value = 200;
+      const gain = context.createGain();
+      gain.gain.value = 0;
+      const out = context.createMediaStreamDestination();
+      tone.connect(gain).connect(out);
+      tone.start();
+      await context.resume();
+      Object.assign(window, { sound: () => (gain.gain.value = 0.2) });
+      return out.stream;
+    };
+  });
+  await listen(page);
+  await page.waitForTimeout(700);
+  await button(page, 'Record').click();
+  await page.waitForTimeout(900);
+  await page.evaluate(() => (window as any).sound());
+  await page.waitForTimeout(900);
+  await finish(page).click();
+  await button(page, 'Stop').click();
+  await expect(clips(page)).toHaveText('Clips (1)');
+  const times = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((done) => {
+      const request = indexedDB.open('voice-meter');
+      request.onsuccess = () => done(request.result);
+    });
+    const first = (name: string) =>
+      new Promise<any>((done) => {
+        const request = db.transaction(name).objectStore(name).getAll();
+        request.onsuccess = () => done(request.result[0]);
+      });
+    const { frames, sampleRate } = await first('details');
+    const samples = new Int16Array((await first('audio')).wav, 44);
+    return {
+      sound: samples.findIndex((v) => Math.abs(v) > 300) / sampleRate,
+      frames: frames.find((f: any) => f.voiced).t as number,
+    };
+  });
+  expect(times.sound).toBeGreaterThan(0.5);
+  expect(Math.abs(times.frames - times.sound)).toBeLessThanOrEqual(0.05);
+});
+
+test('a replay moves the charts, ends on the stored reading, and Close goes back', async ({ page }) => {
+  await oneClip(page, 2500);
+  const before = await word(page).textContent();
+  const pitchChart = page.getByRole('img', { name: /^Pitch chart/ });
+  const picture = () => pixels(pitchChart);
+  await page.waitForTimeout(100);
+  const frozen = await picture();
+  await clips(page).click();
+  await button(dialog(page), 'Play').click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page.getByRole('region', { name: /^Clip from \d{1,2}:\d\d/ })).toBeVisible();
+  await expect(button(page, 'Pause')).toBeFocused();
+  const card = page.getByRole('region', { name: /^Clip from/ });
+  await expect(card.getByText(/^0:0\d \/ 0:0\d$/)).toBeVisible();
+  const early = await picture();
+  await page.waitForTimeout(800);
+  expect(await picture()).not.toBe(early);
+  // Over: the button offers Play again.
+  await expect(button(page, 'Play')).toBeVisible({ timeout: 8000 });
+  const { details } = await stored(page);
+  const last = details[0].readings.at(-1);
+  await expect(card.locator('[aria-live]')).toHaveText(ZONE_WORDS[last.zone]);
+  const label = await card.getByRole('img').getAttribute('aria-label');
+  const names: Record<string, string> = { pitch: 'Pitch', resonance: 'Resonance', intonation: 'Intonation', weight: 'Vocal weight' };
+  const each = Object.entries(last.markers as Record<string, number>)
+    .map(([m, s]) => `${names[m]} ${ZONE_WORDS[s < 40 ? 'masculine' : s > 60 ? 'feminine' : 'androgynous']}`);
+  expect(label).toBe(`Meter: ${ZONE_WORDS[last.zone]}. ${each.join(', ')}`);
+  const pitch = details[0].frames.findLast((f: any) => f.pitch !== null).pitch;
+  await expect(page.getByRole('region', { name: 'Pitch', exact: true })).toContainText(`${Math.round(pitch)} Hz`);
+  // It can be played again from the start.
+  await button(page, 'Play').click();
+  await expect(card.getByText(/^0:00 \/ /)).toBeVisible();
+  await button(page, 'Close').click();
+  await expect(clips(page)).toBeFocused();
+  await expect(page.getByRole('region', { name: 'Your voice right now' })).toBeVisible();
+  await expect(word(page)).toHaveText(before!);
+  await expect.poll(picture).toBe(frozen);
+});
+
+test('Pause holds a replay, leaving the page pauses it, and Start ends it', async ({ page }) => {
+  await page.addInitScript(() => {
+    const revoke = URL.revokeObjectURL;
+    Object.assign(window, { revoked: 0 });
+    URL.revokeObjectURL = (url) => {
+      (window as any).revoked++;
+      revoke(url);
+    };
+  });
+  await oneClip(page, 4000);
+  await clips(page).click();
+  await button(dialog(page), 'Play').click();
+  await page.waitForTimeout(600);
+  await button(page, 'Pause').click();
+  await expect(button(page, 'Play')).toBeVisible();
+  await page.waitForTimeout(100); // the last repaint
+  const held = await pixels(page.locator('main canvas').first());
+  await page.waitForTimeout(600);
+  expect(await pixels(page.locator('main canvas').first())).toBe(held);
+  await button(page, 'Play').click();
+  await expect(button(page, 'Pause')).toBeVisible();
+  await hide(page);
+  await expect(button(page, 'Play')).toBeVisible();
+  await button(page, 'Play').click();
+  await button(page, 'Start').click();
+  await expect(page.getByRole('region', { name: /^Clip from/ })).toHaveCount(0);
+  await expect(button(page, 'Record')).toBeVisible();
+  await expect(word(page)).toHaveText('Feminine', { timeout: 5000 });
+  expect(await page.evaluate(() => (window as any).revoked)).toBe(1);
+});
+
+test('Delete asks once; cancel keeps the clip, yes removes sound and numbers', async ({ page }) => {
+  await oneClip(page);
+  await clips(page).click();
+  const asked: string[] = [];
+  page.once('dialog', (d) => {
+    asked.push(d.message());
+    void d.dismiss();
+  });
+  await button(dialog(page), 'Delete').click();
+  expect(asked).toEqual(['Delete this clip? Its sound and numbers cannot be brought back.']);
+  await expect(items(page)).toHaveCount(1);
+  expect((await stored(page)).sound).toHaveLength(1);
+  page.once('dialog', (d) => void d.accept());
+  await button(dialog(page), 'Delete').click();
+  await expect(items(page)).toHaveCount(0);
+  await expect(dialog(page)).toContainText('No clips');
+  expect(await stored(page)).toEqual({ details: [], sound: [] });
+  await button(dialog(page), 'Close').click();
+  await expect(button(page, 'Start')).toBeFocused();
+});
+
+test('a note survives a reload', async ({ page }) => {
+  await oneClip(page);
+  await clips(page).click();
+  await dialog(page).getByRole('textbox', { name: 'Note' }).fill('reading a list, a bit lower');
+  // Typing and reloading in the same instant would outrun any write.
+  await expect.poll(async () => (await stored(page)).details[0].note).toBe('reading a list, a bit lower');
+  await page.reload();
+  await clips(page).click();
+  await expect(dialog(page).getByRole('textbox', { name: 'Note' })).toHaveValue('reading a list, a bit lower');
+});
+
+test('the list is newest first, works by keyboard, and gives focus back', async ({ page }) => {
+  await read(page);
+  await record(page, 1200);
+  await record(page, 2200);
+  await button(page, 'Stop').click();
+  await expect(clips(page)).toHaveText('Clips (2)');
+  await clips(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(items(page)).toHaveCount(2);
+  await expect(items(page).first()).toContainText('0:02');
+  await expect(items(page).last()).toContainText('0:01');
+  await page.keyboard.press('Escape');
+  // Gone from the page, not merely closed: its close event has been handled.
+  await expect(page.locator('dialog')).toHaveCount(0);
+  await expect(clips(page)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await button(dialog(page), 'Close').click();
+  await expect(clips(page)).toBeFocused();
+});
+
+async function downloads(page: Page, tap: () => Promise<void>): Promise<Download[]> {
+  const got: Download[] = [];
+  page.on('download', (d) => got.push(d));
+  await tap();
+  await expect.poll(() => got.length).toBe(2);
+  return got;
+}
+
+test('Save file gives the sound as WAV and the numbers as JSON', async ({ page }) => {
+  await oneClip(page);
+  await clips(page).click();
+  await dialog(page).getByRole('textbox', { name: 'Note' }).fill('hello');
+  const got = await downloads(page, () => button(dialog(page), 'Save file').click());
+  const file = async (end: string) => readFileSync(await got.find((d) => d.suggestedFilename().endsWith(end))!.path());
+  expect(got.map((d) => d.suggestedFilename()).sort()).toEqual([
+    expect.stringMatching(/^voice-clip-\d{4}-\d\d-\d\d-\d{6}\.json$/),
+    expect.stringMatching(/^voice-clip-\d{4}-\d\d-\d\d-\d{6}\.wav$/),
+  ]);
+  const { details, sound } = await stored(page);
+  const wav = await file('.wav');
+  expect(wav.length).toBe(sound[0]);
+  expect(wav.toString('ascii', 0, 4)).toBe('RIFF');
+  const json = JSON.parse((await file('.json')).toString());
+  expect(json).toMatchObject({
+    note: 'hello',
+    sampleRate: details[0].sampleRate,
+    micSampleRate: details[0].micSampleRate,
+    averages: details[0].averages,
+    frames: details[0].frames,
+    readings: details[0].readings,
+    config: { CLIP_MAX_SECONDS: 60, METER_SHARES: { pitch: 40 } },
+  });
+  expect(json.recordedAt).toMatch(/^\d{4}-\d\d-\d\dT/);
+  expect(json.about).toContain('before Record');
+});
+
+test('on a touch device Save file shares the two files', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, hasTouch: true, isMobile: true, viewport: PHONE });
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    navigator.canShare = () => true;
+    navigator.share = async (data) => {
+      Object.assign(window, { shared: data!.files!.map((f) => [f.name.split('.').at(-1), f.type, f.size > 0]) });
+    };
+  });
+  await oneClip(page);
+  await clips(page).click();
+  await button(dialog(page), 'Save file').click();
+  await expect.poll(() => page.evaluate(() => (window as any).shared)).toEqual([
+    ['wav', 'audio/wav', true],
+    ['json', 'application/json', true],
+  ]);
+  await context.close();
+});
+
+test('storage that fails says so, and listening goes on', async ({ page }) => {
+  await page.addInitScript(() => {
+    IDBFactory.prototype.open = () => {
+      throw new DOMException('off', 'SecurityError');
+    };
+  });
+  await read(page);
+  await record(page);
+  await expect(meter(page)).toContainText(NOT_SAVED);
+  await expect(button(page, 'Stop')).toBeVisible();
+  await expect(word(page)).toHaveText('Feminine');
+  await record(page);
+  await button(page, 'Stop').click();
+  await expect(clips(page)).toHaveCount(0);
+});
+
+test('recording, replaying and saving send nothing anywhere', async ({ page }) => {
+  await page.goto('./');
+  const sent: string[] = [];
+  page.context().on('request', (r) => sent.push(`${r.method()} ${new URL(r.url()).origin.replace(/^null$/, 'blob')}`));
+  page.on('websocket', (socket) => sent.push(`websocket ${socket.url()}`));
+  await button(page, 'Start').click();
+  await expect(word(page)).toHaveText('Feminine', { timeout: 5000 });
+  await record(page);
+  await button(page, 'Stop').click();
+  await clips(page).click();
+  await downloads(page, () => button(dialog(page), 'Save file').click());
+  await button(dialog(page), 'Play').click();
+  await expect(button(page, 'Play')).toBeVisible({ timeout: 8000 });
+  for (const request of sent) expect(request).toMatch(/^GET (http:\/\/localhost:4173|blob)$/);
+});
+
+for (const [label, size] of [
+  ['390x664', PHONE],
+  ['320 wide', { width: 320, height: 664 }],
+  ['844x390', LANDSCAPE],
+  ['1280x800', { width: 1280, height: 800 }],
+] as const) {
+  test(`Record, Clips and replay controls fit the meter card at ${label}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await read(page);
+    await button(page, 'Pitch focus').click();
+    const card = () => meter(page).or(page.getByRole('region', { name: /^Clip from/ }));
+    const fits = async (...buttons: ReturnType<typeof button>[]) => {
+      const box = (await card().boundingBox())!;
+      for (const each of buttons) {
+        const b = (await each.boundingBox())!;
+        expect(b.height).toBeGreaterThanOrEqual(44);
+        expect(b.x + b.width).toBeLessThanOrEqual(box.x + box.width);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+      expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
+      return box.height;
+    };
+    const height = await fits(button(page, 'Record'));
+    await button(page, 'Record').click();
+    await page.waitForTimeout(1500);
+    expect(await fits(finish(page))).toBe(height);
+    if (label === '390x664') {
+      expect(await page.getByRole('main').evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+    }
+    await finish(page).click();
+    await button(page, 'Stop').click();
+    expect(await fits(clips(page))).toBe(height);
+    await clips(page).click();
+    const list = (await dialog(page).boundingBox())!;
+    expect(list.x).toBeGreaterThanOrEqual(0);
+    expect(list.x + list.width).toBeLessThanOrEqual(size.width);
+    expect(list.y + list.height).toBeLessThanOrEqual(size.height);
+    await button(dialog(page), 'Play').click();
+    const replaying = await fits(button(page, 'Pause'), button(page, 'Close'));
+    expect(replaying - height).toBeGreaterThanOrEqual(0);
+    expect(replaying - height).toBeLessThanOrEqual(label === '320 wide' || label === '844x390' ? 20 : 0);
+  });
+}

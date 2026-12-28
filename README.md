@@ -4,7 +4,13 @@ A web page that listens to your voice and shows, live, its pitch, resonance, int
 
 ## Your audio stays on your device
 
-All analysis runs in your browser. Nothing is recorded, saved or sent anywhere. The only thing kept is which view you chose.
+All analysis runs in your browser, and nothing is sent anywhere. Sound is kept only when you tap Record, only in this browser, until you delete it. Which view you chose is kept too.
+
+## Clips
+
+While it listens, Record keeps up to a minute of sound together with the readings shown during it. After you tap Stop, Clips lists them: play one and the charts and meter move as they did live, add a note, delete it, or use Save file to get the sound (WAV) and the numbers (JSON).
+
+Safari can erase a site's data after about a week without a visit, so use Save file for clips you want to keep.
 
 ## What the readings are
 

@@ -1,11 +1,16 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { CHART_SECONDS, FONT_WAIT_MS, PRESS_DEBOUNCE_MS, TEXT_REFRESH_MS } from '../config';
-import { score, subRange, zoneOf } from '../scoring';
-import type { Frame, Measure, MeterReading, MicError, StopReason, Zone } from '../types';
+import { flushSync } from 'react-dom';
+import { CHART_SECONDS, FONT_WAIT_MS, PRESS_DEBOUNCE_MS, RESONANCE_MIN_SAMPLE_RATE, TEXT_REFRESH_MS } from '../config';
+import { zoneOf } from '../scoring';
+import type { Frame, Measure, MeterReading, MicError, StopReason } from '../types';
 import type { Probe } from './debug';
-import { drawChart, drawMeter, ENDS, FONT_FAMILY, METER_HEIGHT } from './draw';
+import { Clips, minutes } from './Clips';
+import { drawChart, drawMeter, FONT_FAMILY, METER_HEIGHT } from './draw';
 import { liveValue, runs } from './markers';
+import { useClips } from './useClips';
+import { useReplay } from './useReplay';
 import { useVoice, type AppState } from './useVoice';
+import { describe, NAMES, ZONE_WORDS } from './words';
 
 type View = 'even' | 'focus';
 const VIEW_KEY = 'voice-meter:view';
@@ -24,28 +29,6 @@ const STOPPED: Record<Exclude<StopReason, 'user'>, string> = {
   interrupted: 'Stopped because something else used the audio.',
   unplugged: 'Stopped because the microphone disconnected.',
 };
-const ZONE_WORDS: Record<Zone, string> = { masculine: 'Masculine', androgynous: 'Androgynous', feminine: 'Feminine' };
-const NAMES: Record<Measure, string> = {
-  pitch: 'Pitch',
-  resonance: 'Resonance',
-  intonation: 'Intonation',
-  weight: 'Vocal weight',
-};
-
-/** A value with its unit, and where it sits in the chart's own end words. */
-function describe(measure: Measure, value: number, small: boolean): [string, string] {
-  if (measure === 'pitch') {
-    const hz = Math.round(value);
-    return [`${hz} Hz`, `${subRange(hz)} range`];
-  }
-  const zone = zoneOf(score(measure, value));
-  const word = zone === 'androgynous' ? 'medium' : ENDS[measure][zone === 'feminine' ? 0 : 1].toLowerCase();
-  const n = Math.round(value);
-  if (measure === 'resonance') return [`${n} Hz${small ? '' : ' spacing'}`, word];
-  if (measure === 'intonation') return [`${n} semitone${n === 1 ? '' : 's'}`, word];
-  return [`${n} dB`, word];
-}
-
 function savedView(): View {
   try {
     return localStorage.getItem(VIEW_KEY) === 'focus' ? 'focus' : 'even';
@@ -76,12 +59,12 @@ function useCanvasFont(): boolean {
 
 type Draw = (ctx: CanvasRenderingContext2D, width: number, height: number) => void;
 
-/** A canvas filling its box, sharp on any screen; it redraws every frame only while `live`. */
-function Canvas(props: { draw: Draw; live: boolean; state: AppState['kind']; ready: boolean; label: string }) {
+/** A canvas filling its box, sharp on any screen; it redraws every frame only while `live`, and once when `source` changes. */
+function Canvas(props: { draw: Draw; live: boolean; state: AppState['kind']; ready: boolean; source: Frame[]; label: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const draw = useRef(props.draw);
   draw.current = props.draw;
-  const { live, state, ready } = props;
+  const { live, state, ready, source } = props;
 
   useEffect(() => {
     if (!ready) return;
@@ -117,7 +100,7 @@ function Canvas(props: { draw: Draw; live: boolean; state: AppState['kind']; rea
       observer.disconnect();
       cancelAnimationFrame(request);
     };
-  }, [live, state, ready]);
+  }, [live, state, ready, source]);
 
   return <canvas ref={ref} role="img" aria-label={props.label} />;
 }
@@ -156,6 +139,7 @@ function Chart({ measure, small = false, frames, ...canvas }: Drawing & { measur
       <div className="plot">
         <Canvas
           {...canvas}
+          source={frames}
           label={`${name} chart: ${text || 'no reading yet'}`}
           draw={(ctx, w, h) => drawChart(ctx, w, h, measure, frames, frames[frames.length - 1]?.t ?? 0, small)}
         />
@@ -192,6 +176,8 @@ function DebugPanel({ probe, state }: { probe: Probe; state: AppState['kind'] })
   return <pre className="debug">{probe.report(state)}</pre>;
 }
 
+const timeOfDay = (ms: number): string => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
 function meterLabel({ zone, markers }: MeterReading): string {
   if (!zone) return 'Meter: no reading yet';
   const each = (Object.keys(markers) as Measure[]).map((m) => `${NAMES[m]} ${ZONE_WORDS[zoneOf(markers[m]!)]}`);
@@ -199,7 +185,13 @@ function meterLabel({ zone, markers }: MeterReading): string {
 }
 
 export function App() {
-  const { state, lowQuality, start, stop, frames, reading, probe } = useVoice();
+  const clips = useClips();
+  const voice = useVoice(clips.add);
+  const { state, lowQuality, start, stop, probe } = voice;
+  const replay = useReplay();
+  const [listing, setListing] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const startButton = useRef<HTMLButtonElement>(null);
   const [view, setView] = useState(savedView);
   const ready = useCanvasFont();
   const listening = state.kind === 'listening';
@@ -208,19 +200,23 @@ export function App() {
   const [charts, scrolls] = useScrolls(view);
   const pressedAt = useRef(-Infinity);
   // Frames arrive in refs; the text catches up with them.
-  useTicking(listening);
+  useTicking(listening || replay.playing);
 
+  // A replay stands in for the session: its stored readings go where the live ones went.
+  const replayed = replay.clip;
+  const { frames, reading } = replayed ? replay : voice;
   const { zone, status } = reading.current;
-  const stopped = state.kind === 'stopped' && state.reason !== 'user' ? STOPPED[state.reason] : null;
+  const stopped = !replayed && state.kind === 'stopped' && state.reason !== 'user' ? STOPPED[state.reason] : null;
   // What stands where the meter's word goes, and whether it is the reading itself.
   let headline: ReactNode;
   let isWord = false;
-  if (state.kind === 'error') headline = ERRORS[state.error];
+  if (state.kind === 'error' && !replayed) headline = ERRORS[state.error];
   else if (zone) [headline, isWord] = [ZONE_WORDS[zone], true];
+  else if (replayed) headline = replayed.micSampleRate < RESONANCE_MIN_SAMPLE_RATE ? LOW_QUALITY : KEEP_TALKING;
   else if (listening) headline = lowQuality ? LOW_QUALITY : KEEP_TALKING;
   else headline = stopped ?? IDLE;
 
-  const drawing = { frames: frames.current, live: listening, state: state.kind, ready };
+  const drawing = { frames: frames.current, live: listening || replay.playing, state: state.kind, ready };
   const chart = (measure: Measure, small = false) => (
     <Chart key={`${view}-${measure}`} measure={measure} small={small} {...drawing} />
   );
@@ -242,30 +238,91 @@ export function App() {
             ))}
           </div>
           <button
+            ref={startButton}
             type="button"
             className="go"
             onClick={() => {
               // A second tap this soon is part of the first, not a new wish. Timed, as iOS counts taps unreliably.
               if (performance.now() - pressedAt.current < PRESS_DEBOUNCE_MS) return;
               pressedAt.current = performance.now();
-              if (running) stop();
-              else start();
+              if (running) {
+                clips.clearNotice(); // before stop(), which may have something to say about a recording
+                stop();
+              } else {
+                start(); // first: the mic must be asked for inside the tap
+                replay.close();
+                clips.clearNotice();
+              }
             }}
           >
             {running ? 'Stop' : 'Start'}
           </button>
         </header>
         <section className="panel meter" aria-labelledby="meter-title">
-          <h2 id="meter-title">Your voice right now</h2>
-          <p className={isWord ? `headline word ${status}` : 'headline'} aria-live="polite">
-            {headline}
-          </p>
+          <div className="top">
+            <div className="says">
+              <div className="heading">
+                <h2 id="meter-title">{replayed ? `Clip from ${timeOfDay(replayed.recordedAt)}` : 'Your voice right now'}</h2>
+                {replayed && (
+                  <span className="elapsed">
+                    {minutes(replay.elapsed())} / {minutes(replayed.seconds)}
+                  </span>
+                )}
+              </div>
+              <p className={isWord ? `headline word ${status}` : 'headline'} aria-live="polite">
+                {headline}
+              </p>
+            </div>
+            {replayed ? (
+              <div className="controls">
+                <button type="button" className="go" onClick={replay.toggle} autoFocus>
+                  {replay.playing ? 'Pause' : 'Play'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    flushSync(replay.close);
+                    opener.current?.focus();
+                  }}
+                >
+                  Close
+                </button>
+              </div>
+            ) : listening ? (
+              <button
+                type="button"
+                className={voice.recording ? 'recording' : undefined}
+                onClick={() => {
+                  clips.clearNotice();
+                  if (voice.recording) voice.finishRecording();
+                  else voice.record();
+                }}
+              >
+                {voice.recording ? `Finish ${minutes(voice.recordedSeconds())}` : 'Record'}
+              </button>
+            ) : (
+              !running &&
+              clips.clips.length > 0 && (
+                <button
+                  ref={opener}
+                  type="button"
+                  onClick={() => {
+                    clips.clearNotice();
+                    setListing(true);
+                  }}
+                >
+                  Clips ({clips.clips.length})
+                </button>
+              )
+            )}
+          </div>
           <p className="notice" role="status">
-            {isWord && stopped}
+            {(!listing && clips.notice) || (isWord && stopped)}
           </p>
           <div className="plot" style={{ height: METER_HEIGHT }}>
             <Canvas
               {...drawing}
+              source={frames.current}
               label={meterLabel(reading.current)}
               draw={(ctx, w, h) => {
                 drawMeter(ctx, w, h, reading.current);
@@ -287,6 +344,25 @@ export function App() {
           )}
         </main>
       </div>
+      {listing && (
+        <Clips
+          clips={clips.clips}
+          notice={clips.notice}
+          onPlay={(clip, sound) => {
+            replay.open(clip, sound);
+            setListing(false);
+          }}
+          onNote={clips.setNote}
+          onDelete={clips.remove}
+          onClose={() => {
+            setListing(false);
+            clips.clearNotice();
+            // Said outright: Safari does not focus a button that was clicked, so the dialog alone would forget it.
+            // With the last clip gone there is only Start to give it to, and during a replay neither applies.
+            (clips.clips.length ? opener : startButton).current?.focus();
+          }}
+        />
+      )}
       {probe && <DebugPanel probe={probe} state={state.kind} />}
     </>
   );

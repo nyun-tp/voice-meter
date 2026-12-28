@@ -85,3 +85,9 @@ export const TEXT_REFRESH_MS = 250; // text, and with reduced motion the drawing
 export const FONT_WAIT_MS = 1000; // drawing waits this long at most for the font
 export const PRESS_DEBOUNCE_MS = 500; // a second press this soon is the same tap
 export const RESUME_WAIT_MS = 2000; // Start waits this long at most for audio to resume
+
+// Clips.
+export const CLIP_MAX_SECONDS = 60; // recording finishes by itself
+export const CLIP_MIN_SECONDS = 1; // anything shorter is not kept
+export const CLIP_NOTE_MAX_LENGTH = 500;
+export const DOWNLOAD_URL_LIFE_MS = 60_000; // Safari reads a download's blob URL after the click

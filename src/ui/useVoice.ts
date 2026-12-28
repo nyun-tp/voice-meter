@@ -1,6 +1,7 @@
 // One listening session: the mic, its worker and what they have said so far.
 import { useEffect, useRef, useState } from 'react';
 import { Mic, MicFailure } from '../audio/mic';
+import { Recording, type Clip, type Rates } from '../clips/recording';
 import { CHART_SECONDS, RESONANCE_MIN_SAMPLE_RATE } from '../config';
 import { Meter } from '../meter';
 import type { Frame, FromWorker, MeterReading, MicError, StopReason, ToWorker } from '../types';
@@ -17,9 +18,13 @@ interface Session {
   mic: Mic;
   worker?: Worker;
   lock?: WakeLockSentinel; // keeps the screen awake
+  rates?: Rates; // once the worker has been told to start
+  sent: number; // samples it has been sent since, which is what its frame times count
+  recording?: Recording;
 }
 
-export function useVoice() {
+/** `onRecorded` gets every finished recording: a clip, or null when too short to keep. */
+export function useVoice(onRecorded: (clip: Clip | null) => void) {
   const [state, setState] = useState<AppState>({ kind: 'idle' });
   const [lowQuality, setLowQuality] = useState(false); // the mic's rate cannot carry resonance
   const [meter] = useState(() => new Meter());
@@ -27,11 +32,28 @@ export function useVoice() {
   const frames = useRef<Frame[]>([]); // last CHART_SECONDS
   const reading = useRef<MeterReading>(meter.read());
   const session = useRef<Session | null>(null);
+  const [recording, setRecording] = useState(false);
+
+  const finishRecording = (run = session.current): void => {
+    const done = run?.recording;
+    if (!done) return;
+    run.recording = undefined;
+    setRecording(false);
+    onRecorded(done.finish());
+  };
+
+  const record = (): void => {
+    const run = session.current;
+    if (!run?.rates || run.recording) return;
+    run.recording = new Recording(run.rates, run.sent);
+    setRecording(true);
+  };
 
   /** Ends `run` if it is still the current one, leaving the mic off and the worker gone. */
   const end = (run: Session, next: AppState): void => {
     if (session.current !== run) return;
     session.current = null;
+    finishRecording(run); // what there is of it is kept
     run.worker?.terminate();
     run.mic.stop();
     run.lock?.release();
@@ -44,11 +66,15 @@ export function useVoice() {
     const mic: Mic = new Mic({
       onSamples: (samples) => {
         probe?.heard(samples); // before the buffer is transferred away
+        if (run.rates) {
+          run.sent += samples.length;
+          if (run.recording?.add(samples)) finishRecording(run); // this copies; the buffer is about to go
+        }
         run.worker?.postMessage({ type: 'samples', samples } satisfies ToWorker, [samples.buffer]);
       },
       onStop: (reason) => end(run, { kind: 'stopped', reason }),
     });
-    const run: Session = { mic };
+    const run: Session = { mic, sent: 0 };
     const fail = (error: unknown): void => {
       if (session.current === run) probe?.failed(error);
       end(run, { kind: 'error', error: error instanceof MicFailure ? error.kind : 'unsupported' });
@@ -91,6 +117,7 @@ export function useVoice() {
       const from = frames.current[frames.current.length - 1].t - CHART_SECONDS;
       while (frames.current[0].t < from) frames.current.shift();
       reading.current = meter.read();
+      for (const frame of data.frames) run.recording?.push(frame, reading.current);
     };
     setState({ kind: 'starting' });
     opening.then((info) => {
@@ -99,6 +126,7 @@ export function useVoice() {
       // A headset can deliver far less than the context's rate.
       const micSampleRate = settings.sampleRate ? Math.min(sampleRate, settings.sampleRate) : sampleRate;
       worker.postMessage({ type: 'start', sampleRate, micSampleRate } satisfies ToWorker);
+      run.rates = { sampleRate, micSampleRate };
       setLowQuality(micSampleRate < RESONANCE_MIN_SAMPLE_RATE);
       probe?.opened(info);
       setState({ kind: 'listening' });
@@ -122,5 +150,17 @@ export function useVoice() {
     // Both only read refs and state setters, so the first render's copies stay good.
   }, []);
 
-  return { state, lowQuality, start, stop, frames, reading, probe };
+  return {
+    state,
+    lowQuality,
+    start,
+    stop,
+    frames,
+    reading,
+    probe,
+    recording,
+    recordedSeconds: () => session.current?.recording?.seconds ?? 0,
+    record,
+    finishRecording: () => finishRecording(),
+  };
 }

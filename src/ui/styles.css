@@ -36,6 +36,7 @@ button {
 .switch button { background: none; padding: 0 14px; min-width: 52px; color: var(--textSecondary); }
 .switch button[aria-pressed='true'] { background: var(--feminine); color: var(--text); }
 .go { background: var(--feminine); padding: 0 18px; min-width: 72px; }
+button:disabled { opacity: 0.5; cursor: default; }
 
 .panel {
   display: flex;
@@ -45,6 +46,23 @@ button {
   border: 2px solid var(--edge);
   border-radius: 22px;
   padding: 10px 14px;
+}
+/* The button sits beside the title and word, which together are taller than it, so it adds no height. */
+.top { display: flex; align-items: center; gap: 8px; }
+.says { flex: 1; min-width: 0; }
+.heading { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+.elapsed { font-size: 13px; color: var(--textSecondary); font-variant-numeric: tabular-nums; }
+.controls { display: flex; gap: 6px; }
+.meter button:not(.go), .clips button:not(.go) { background: var(--card); border: 2px solid var(--edge); padding: 0 14px; }
+.recording { font-variant-numeric: tabular-nums; }
+.recording::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--voice);
 }
 .headline { display: flex; align-items: center; min-height: 36px; font-size: 16px; font-weight: 700; text-wrap: balance; }
 .word { font-size: 26px; font-weight: 800; }
@@ -84,6 +102,34 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .value { font-size: 12px; color: var(--textSecondary); font-variant-numeric: tabular-nums; }
 .value span { display: block; white-space: nowrap; }
 .small .plot { height: clamp(96px, 15dvh, 150px); }
+
+/* The clip list. */
+.clips {
+  width: min(560px, 100% - 16px);
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0 14px 14px;
+  overflow-y: auto;
+  color: var(--text);
+  background: var(--page);
+  border: 2px solid var(--edge);
+  border-radius: 22px;
+}
+.clips::backdrop { background: rgb(74 20 80 / 0.45); }
+.clips .head { position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center; padding: 10px 0; background: var(--page); }
+.clips .head h2 { font-size: 16px; }
+.clips ul { display: flex; flex-direction: column; gap: 8px; list-style: none; }
+.clips li { background: var(--card); border: 2px solid var(--edge); border-radius: 18px; padding: 10px 12px; }
+.clips h3 { font-size: 13px; font-weight: 800; }
+.clips li p { font-size: 13px; font-weight: 700; }
+.clips dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); column-gap: 12px; margin: 6px 0; font-size: 12px; }
+.clips dl div { display: flex; flex-wrap: wrap; column-gap: 6px; }
+.clips dt { color: var(--textSecondary); }
+.clips dd { font-variant-numeric: tabular-nums; }
+.clips label { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+/* 16px, or iOS zooms the page on focus. */
+.clips input { flex: 1; min-width: 0; min-height: 44px; padding: 0 10px; font: inherit; font-size: 16px; color: inherit; border: 2px solid var(--edge); border-radius: 12px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 
 .debug { max-width: 1180px; margin: 0 auto; padding: 16px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
