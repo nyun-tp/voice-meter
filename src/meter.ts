@@ -1,7 +1,8 @@
 import { HOLD_AFTER_S, METER_FRAMES, METER_MIN_FRAMES, METER_SHARES, PITCH_STEP_S } from './config';
 import { score, zoneOf } from './scoring';
-import type { Frame, Measure, MeterReading } from './types';
+import type { Frame, MeterReading } from './types';
 
+type Measure = keyof typeof METER_SHARES;
 const MEASURES = Object.keys(METER_SHARES) as Measure[];
 const HOLD_FRAMES = Math.round(HOLD_AFTER_S / PITCH_STEP_S);
 
@@ -16,7 +17,7 @@ function mean(values: (number | null)[]): number | null {
   return present.length ? present.reduce((sum, v) => sum + v, 0) / present.length : null;
 }
 
-/** Blends the four measures of recent speech into one masculine-to-feminine reading. */
+/** Blends the measures of recent speech into one masculine-to-feminine reading. */
 export class Meter {
   private readonly frames: Scores[] = []; // the latest voiced frames
   private silent = 0; // unvoiced frames since the last voiced one
@@ -31,7 +32,6 @@ export class Meter {
     this.frames.push({
       pitch: scored('pitch', frame.pitch),
       resonance: scored('resonance', frame.resonance),
-      intonation: scored('intonation', frame.intonation),
       weight: scored('weight', frame.weight),
     });
     if (this.frames.length > METER_FRAMES) this.frames.shift();
@@ -44,9 +44,7 @@ export class Meter {
     let sum = 0;
     let shares = 0;
     for (const measure of MEASURES) {
-      // Intonation already looks back over several seconds, so take its latest value, which outlasts a pause.
-      const values = this.frames.map((f) => f[measure]);
-      const value = measure === 'intonation' ? (values.filter((v) => v !== null).pop() ?? null) : mean(values);
+      const value = mean(this.frames.map((f) => f[measure]));
       if (value === null) continue;
       markers[measure] = value;
       sum += METER_SHARES[measure] * value;

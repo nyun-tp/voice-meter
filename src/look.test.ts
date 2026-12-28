@@ -18,6 +18,7 @@ const TODAY = {
   HOLD_AFTER_S: 0.3,
   PITCH_STEP_S: 0.025,
   RESONANCE_MIN_SAMPLE_RATE: 11000,
+  METER_SHARES: { pitch: 40, resonance: 40, intonation: 10, weight: 10 } as Record<string, number>,
 };
 const LATER = {
   SCORE_POINTS: {
@@ -35,6 +36,7 @@ const LATER = {
   HOLD_AFTER_S: 0.1,
   PITCH_STEP_S: 0.01,
   RESONANCE_MIN_SAMPLE_RATE: 10500,
+  METER_SHARES: { pitch: 45, resonance: 45, weight: 10 },
 };
 const MEASURES: Measure[] = ['pitch', 'resonance', 'intonation', 'weight'];
 const VALUES = { pitch: 165, resonance: 1180, intonation: 3, weight: -23 };
@@ -122,6 +124,15 @@ describe('a clip recorded with other scales', () => {
     // Timing is not a scale.
     expect(then.lookOf({ ...TODAY, HOLD_AFTER_S: 0.5 }).earlier).toBe(false);
     expect(then.lookOf({ ...TODAY, CHART_MARGIN: 0.2 }).earlier).toBe(true);
+  });
+
+  it('is called earlier when the meter was blended differently, or does not say how', async () => {
+    const later = await app(LATER);
+    expect(later.lookOf(LATER).earlier).toBe(false);
+    expect(later.lookOf({ ...LATER, METER_SHARES: TODAY.METER_SHARES }).earlier).toBe(true);
+    const { look, earlier } = later.lookOf({ ...LATER, METER_SHARES: undefined });
+    expect(earlier).toBe(true);
+    expect(look.SCORE_POINTS).toBe(LATER.SCORE_POINTS); // its own scales still draw it
   });
 
   it.each([

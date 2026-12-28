@@ -66,7 +66,8 @@ export const ANDROGYNOUS_SCORES = [40, 60];
 export const SUB_RANGE_FROM_HZ = { baritone: 100, tenor: 125, alto: 160, soprano: 210 };
 
 // The meter: each measure's share of the blend. A missing measure's share goes to the others.
-export const METER_SHARES = { pitch: 40, resonance: 40, intonation: 10, weight: 10 };
+// Intonation is charted but not blended: in our tests it did not tell voices labelled female from voices labelled male.
+export const METER_SHARES = { pitch: 45, resonance: 45, weight: 10 };
 export const METER_FRAMES = 120; // voiced frames averaged
 export const METER_MIN_FRAMES = 40; // with pitch and resonance, before the first reading
 export const HOLD_AFTER_S = 0.3; // of silence: the meter holds, and the charts' smoothed lines break

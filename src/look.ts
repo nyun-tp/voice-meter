@@ -13,11 +13,12 @@ export type Look = Pick<
   | 'HOLD_AFTER_S'
   | 'PITCH_STEP_S'
   | 'RESONANCE_MIN_SAMPLE_RATE'
+  | 'METER_SHARES'
 >;
 export const LIVE: Look = config;
 
 // A difference in these changes what a value means; the rest is only timing.
-const SCALES = ['SCORE_POINTS', 'ANDROGYNOUS_SCORES', 'SUB_RANGE_FROM_HZ', 'CHART_PITCH_HZ', 'CHART_MARGIN'] as const;
+const SCALES = ['SCORE_POINTS', 'ANDROGYNOUS_SCORES', 'SUB_RANGE_FROM_HZ', 'CHART_PITCH_HZ', 'CHART_MARGIN', 'METER_SHARES'] as const;
 
 const number = (v: unknown): boolean => Number.isFinite(v);
 const pair = (v: unknown): boolean => Array.isArray(v) && v.length === 2 && v.every(number);

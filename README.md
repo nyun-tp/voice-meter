@@ -1,6 +1,6 @@
 # Voice Meter
 
-A web page that listens to your voice and shows, live, its pitch, resonance, intonation and vocal weight, plus one meter from masculine to feminine.
+A web page that listens to your voice and shows, live, its pitch, resonance, intonation and vocal weight, plus one meter from masculine to feminine that blends pitch, resonance and vocal weight.
 
 ## Your audio stays on your device
 
@@ -18,7 +18,9 @@ Safari can erase a site's data after about a week without a visit, so use Save f
 
 ## What the readings are
 
-Estimates of how a voice sounds at this moment, from a few measurements. They are not a verdict on anyone's voice or gender, and not a goal to reach. Listeners weigh more than these four things.
+The meter blends pitch (45%), resonance (45%) and vocal weight (10%). Intonation has its own chart but is not counted on the meter, because in our tests it did not tell voices labelled female from voices labelled male.
+
+The readings are estimates of how a voice sounds at this moment, from a few measurements. They are not a verdict on anyone's voice or gender, and not a goal to reach. Listeners weigh more than these four things.
 
 ## Known limits
 

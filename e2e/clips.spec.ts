@@ -361,7 +361,7 @@ test('Save file gives the sound as WAV and the numbers as JSON', async ({ page }
     averages: details[0].averages,
     frames: details[0].frames,
     readings: details[0].readings,
-    config: { CLIP_MAX_SECONDS: 60, METER_SHARES: { pitch: 40 } },
+    config: { CLIP_MAX_SECONDS: 60, METER_SHARES: { pitch: 45 } },
   });
   expect(json.recordedAt).toMatch(/^\d{4}-\d\d-\d\dT/);
   expect(json.about).toContain('before Record');
@@ -880,8 +880,15 @@ test('a real clip from an earlier version looks as it did, beside a new one', as
   await expect(chart(page, 'Resonance')).toHaveAccessibleName('Resonance chart: 1116 Hz spacing, medium');
   await expect(chart(page, 'Intonation')).toHaveAccessibleName('Intonation chart: 5 semitones, flat');
   await expect(chart(page, 'Vocal weight')).toHaveAccessibleName('Vocal weight chart: -5 dB, heavy');
+  // Its meter keeps the intonation dot it was shown with.
+  await expect(page.getByRole('img', { name: /^Meter:/ })).toHaveAccessibleName(
+    'Meter: Androgynous. Pitch Feminine, Resonance Androgynous, Intonation Masculine, Vocal weight Masculine',
+  );
   await button(page, 'Close').click();
   await read(page);
+  await expect(page.getByRole('img', { name: /^Meter:/ })).toHaveAccessibleName(/Pitch \w+, Resonance/);
+  await expect(page.getByRole('img', { name: /^Meter:/ })).not.toHaveAccessibleName(/Intonation/);
+  await expect(chart(page, 'Intonation')).toBeVisible();
   await record(page);
   await button(page, 'Stop').click();
   await clips(page).click();
