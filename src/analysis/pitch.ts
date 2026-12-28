@@ -86,9 +86,9 @@ export function dropIsolated(prev: number | null, cur: number | null, next: numb
   return prev === null && next === null ? null : cur;
 }
 
-/** `cur`, or null when it is far from both neighbors: a one-frame octave error. */
+/** `cur`, or null when it is far from every voiced neighbor: an octave error. */
 export function dropOctaveJump(prev: number | null, cur: number | null, next: number | null): number | null {
-  if (prev === null || cur === null || next === null) return cur;
-  const far = (other: number) => Math.abs(12 * Math.log2(cur / other)) > OCTAVE_JUMP_SEMITONES;
+  if (cur === null || (prev === null && next === null)) return cur;
+  const far = (other: number | null) => other === null || Math.abs(12 * Math.log2(cur / other)) > OCTAVE_JUMP_SEMITONES;
   return far(prev) && far(next) ? null : cur;
 }

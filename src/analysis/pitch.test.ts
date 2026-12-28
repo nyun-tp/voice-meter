@@ -231,9 +231,15 @@ describe('dropOctaveJump', () => {
     expect(dropOctaveJump(200, 100, 202)).toBeNull();
     expect(dropOctaveJump(200, 210, 220)).toBe(210);
     expect(dropOctaveJump(null, 200, 201)).toBe(200);
-    expect(dropOctaveJump(200, 400, null)).toBe(400);
     expect(dropOctaveJump(200, 400, 405)).toBe(400);
     expect(dropOctaveJump(200, null, 202)).toBeNull();
+  });
+
+  it('at the edge of a voiced stretch, judges a frame by its one voiced neighbor', () => {
+    expect(dropOctaveJump(200, 400, null)).toBeNull();
+    expect(dropOctaveJump(null, 100, 200)).toBeNull();
+    expect(dropOctaveJump(200, 210, null)).toBe(210);
+    expect(dropOctaveJump(null, 400, null)).toBe(400); // left to dropIsolated
   });
 });
 

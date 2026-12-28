@@ -67,7 +67,7 @@ describe('Analyzer', () => {
     within(at(2.65).resonance!, 1180, 0.03); // a 2 s window has not
   });
 
-  it('drops a one-frame octave jump, judging its neighbors by their raw pitch', () => {
+  it('drops a one-frame octave jump, and the edge frame left beside it', () => {
     const rate = 48000;
     // 200 Hz, with 400 Hz filling the pitch window of frame 20 and silence after frame 21.
     const samples = voice(rate, 1);
@@ -85,8 +85,9 @@ describe('Analyzer', () => {
 
     const frames = analyze(samples, rate);
     expect(frames[20].voiced).toBe(false);
-    // Its only voiced neighbor is the dropped frame.
-    expect(frames[21].voiced).toBe(true);
+    // Silence follows, so its one neighbor is the raw 400 Hz.
+    expect(frames[21].voiced).toBe(false);
+    expect(frames[19].voiced).toBe(true);
   });
 
   it('takes medians over the last 1 s and intonation over the last 5 s', () => {
@@ -129,6 +130,25 @@ describe('Analyzer', () => {
     const first = frames.findIndex((f) => f.voiced);
     expect(frames.findIndex((f) => f.resonance !== null)).toBe(first + 4);
     expect(frames.findIndex((f) => f.weight !== null)).toBe(first + 4);
+  });
+
+  it.each([
+    [11, 14400],
+    [12, 15600],
+  ])('after %i unvoiced frames, forgets old resonance and weight only from the 12th', (gap, silence) => {
+    const frames = analyze(join(voice(48000, 2, 200, 1000), new Float32Array(silence), voice(48000, 1, 200, 1180)), 48000);
+    const resume = frames.findIndex((f, i) => i > 40 && f.voiced && !frames[i - 1].voiced);
+    expect(frames.slice(0, resume).filter((f) => !f.voiced)).toHaveLength(gap);
+    const after = frames.slice(resume);
+    expect(after[0].intonation).not.toBeNull();
+    if (gap < 12) {
+      within(after[0].resonance!, 1000, 0.03);
+      expect(after[0].weight).not.toBeNull();
+    } else {
+      expect(after.findIndex((f) => f.resonance !== null)).toBe(4);
+      expect(after.findIndex((f) => f.weight !== null)).toBe(4);
+      within(after[4].resonance!, 1180, 0.03);
+    }
   });
 
   it('keeps bounded history over 30 minutes', () => {

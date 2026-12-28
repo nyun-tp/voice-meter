@@ -8,7 +8,7 @@ export interface Frame {
   t: number; // seconds since start, from the sample count
   voiced: boolean;
   pitch: number | null; // Hz
-  resonance: number | null; // Hz spacing, median of the last 1 s
+  resonance: number | null; // Hz spacing, median of the last 1 s since any long silence
   intonation: number | null; // semitones over the last 5 s
   weight: number | null; // dB, median of the last 1 s
 }
