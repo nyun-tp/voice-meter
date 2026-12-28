@@ -3,7 +3,7 @@
 // Resonance: formants by Burg linear prediction.
 export const RESONANCE_WINDOW_S = 0.05;
 export const RESONANCE_SAMPLE_RATE = 11000;
-export const RESONANCE_LOWPASS_HZ = 5000;
+export const RESONANCE_LOWPASS_HZ = 5250;
 export const RESONANCE_LOWPASS_HALF_WIDTH_S = 0.002;
 export const PREEMPHASIS_FROM_HZ = 50;
 export const LPC_ORDER = 10;
