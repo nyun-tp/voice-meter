@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { chromium, expect, test as base, type Page } from '@playwright/test';
-import { START_DEBOUNCE_MS } from '../src/config';
+import { PRESS_DEBOUNCE_MS } from '../src/config';
 import { fakeMic } from './voices';
 
 // Any console error or CSP violation fails the test.
@@ -125,8 +125,8 @@ const hide = (page: Page) =>
 
 const debug = (page: Page) => page.locator('pre.debug');
 
-/** Waits out the time in which a second press counts as part of the tap on Start. */
-const pastDoubleTap = (page: Page) => page.waitForTimeout(START_DEBOUNCE_MS + 50);
+/** Waits out the time in which a second press counts as part of the same tap. */
+const pastDoubleTap = (page: Page) => page.waitForTimeout(PRESS_DEBOUNCE_MS + 50);
 
 const pictures = (page: Page) =>
   page.locator('canvas').evaluateAll((all) => all.map((c) => (c as HTMLCanvasElement).toDataURL()));
@@ -191,6 +191,7 @@ test('stop freezes the reading; start clears it first', async ({ page }) => {
   await expect(pitchCard(page)).toContainText('Hz');
 
   for (const count of await oldInk(page)) expect(count).toBeGreaterThan(0);
+  await pastDoubleTap(page);
   await button(page, 'Start').click();
   await expect(word(page)).toHaveText('Keep talking');
   expect(await oldInk(page)).toEqual([0, 0, 0, 0]);
@@ -235,7 +236,123 @@ test('a double tap opens one mic and one worker', async ({ page }) => {
   expect(await count()).toEqual({ opened: 1, live: 1, workers: 1, made: 1 });
 });
 
-const UNSUPPORTED = "This browser can't analyze audio. Try the latest Safari or Chrome.";
+test('a double tap on Stop leaves the mic off and the reading frozen', async ({ page }) => {
+  const count = await spy(page);
+  await read(page);
+  await page.locator('button.go').dblclick();
+  await expect(button(page, 'Start')).toBeVisible();
+  await frames(page, 2);
+  const before = await pictures(page);
+  await frames(page, 30);
+  expect(await pictures(page)).toEqual(before);
+  await expect(word(page)).toHaveText('Feminine');
+  expect(await count()).toEqual({ opened: 1, live: 0, workers: 0, made: 1 });
+});
+
+/** A stand-in screen lock. `log` has the order the mic and the lock were asked for in. */
+async function fakeLock(page: Page, mode: 'grant' | 'hold' | 'refuse' | 'missing') {
+  await page.addInitScript((mode) => {
+    const seen = { log: [] as string[], released: 0, grant: () => {} };
+    Object.assign(window, { seen });
+    const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = (constraints) => {
+      seen.log.push('mic');
+      return open(constraints);
+    };
+    const request = (type: string) => {
+      seen.log.push(`lock ${type}`);
+      if (mode === 'refuse') return Promise.reject(new DOMException('low battery', 'NotAllowedError'));
+      const lock = {
+        released: false,
+        release: async () => {
+          lock.released = true;
+          seen.released++;
+        },
+      };
+      return new Promise((done) => {
+        seen.grant = () => done(lock);
+        if (mode === 'grant') seen.grant();
+      });
+    };
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: mode === 'missing' ? undefined : { request } });
+  }, mode);
+  return () => page.evaluate(() => ({ log: (window as any).seen.log as string[], released: (window as any).seen.released as number }));
+}
+
+test('the screen lock is asked for inside the tap, after the mic, and released on Stop', async ({ page }) => {
+  const lock = await fakeLock(page, 'grant');
+  await page.goto('./?debug');
+  // Read back in the same task as the press.
+  const asked = await page.evaluate(() => {
+    document.querySelector<HTMLButtonElement>('button.go')!.click();
+    return [...(window as any).seen.log];
+  });
+  expect(asked).toEqual(['mic', 'lock screen']);
+  await expect(debug(page)).toContainText('screen lock: held');
+  await expect(word(page)).toHaveText('Feminine', { timeout: 5000 });
+  await button(page, 'Stop').click();
+  await expect.poll(async () => (await lock()).released).toBe(1);
+  await expect(debug(page)).toContainText('screen lock: not held');
+});
+
+test('the screen lock is released when the page is hidden', async ({ page }) => {
+  const lock = await fakeLock(page, 'grant');
+  await read(page);
+  await hide(page);
+  await expect.poll(async () => (await lock()).released).toBe(1);
+});
+
+test('a screen lock granted after the session is over is released', async ({ page }) => {
+  const lock = await fakeLock(page, 'hold');
+  await read(page);
+  await button(page, 'Stop').click();
+  expect((await lock()).released).toBe(0);
+  await page.evaluate(() => (window as any).seen.grant());
+  await expect.poll(async () => (await lock()).released).toBe(1);
+});
+
+for (const mode of ['refuse', 'missing'] as const) {
+  test(`Start and Stop work when the screen lock is ${mode === 'refuse' ? 'refused' : 'missing'}`, async ({ page }) => {
+    await fakeLock(page, mode);
+    await page.goto('./?debug');
+    await button(page, 'Start').click();
+    await expect(word(page)).toHaveText('Feminine', { timeout: 5000 });
+    await expect(debug(page)).toContainText('screen lock: not held');
+    await button(page, 'Stop').click();
+    await expect(button(page, 'Start')).toBeVisible();
+  });
+}
+
+test('a headset rate below the context rate says the sound is too low', async ({ page }) => {
+  await page.addInitScript(() => {
+    const settings = MediaStreamTrack.prototype.getSettings;
+    MediaStreamTrack.prototype.getSettings = function () {
+      return { ...settings.call(this), sampleRate: 8000 };
+    };
+  });
+  await page.goto('./?debug');
+  await button(page, 'Start').click();
+  await expect(word(page)).toHaveText(
+    "This microphone's sound quality is too low to read resonance. Try another one.",
+  );
+  await expect(pitchCard(page)).toContainText(/\d+ Hz, soprano range/);
+  await expect(page.getByRole('region', { name: 'Resonance' })).toContainText('no reading');
+  await expect(debug(page)).toContainText(/context sample rate: (44100|48000) Hz/);
+  await expect(debug(page)).toContainText('mic sample rate: 8000 Hz');
+});
+
+const UNSUPPORTED = "Couldn't start listening. Reload the page, or try the latest Safari or Chrome.";
+
+test('no microphone says what to do', async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('busy', 'NotReadableError'));
+  });
+  await page.goto('./');
+  await button(page, 'Start').click();
+  await expect(word(page)).toHaveText(
+    'No microphone available. Connect one or close other apps using it, then tap Start.',
+  );
+});
 
 test('Stop cancels while the permission prompt is open, and a late grant leaves no mic on', async ({ page }) => {
   const grant = await holdPrompt(page);
@@ -248,6 +365,7 @@ test('Stop cancels while the permission prompt is open, and a late grant leaves 
   await expect(word(page)).toHaveText('Your voice stays on this device');
   await grant();
   await expect.poll(count).toEqual({ opened: 1, live: 0, workers: 0, made: 1 });
+  await pastDoubleTap(page);
   await button(page, 'Start').click();
   await grant();
   await expect(word(page)).toHaveText('Feminine', { timeout: 5000 });
@@ -321,7 +439,7 @@ test('blocked mic shows the blocked message', async ({ baseURL, errors }) => {
     await page.goto('./');
     await button(page, 'Start').click();
     await expect(word(page)).toHaveText(
-      'Microphone is blocked. Allow it for this page in your browser settings, then tap Start.',
+      'Microphone is blocked. Allow it for this page in your browser settings, then reload and tap Start.',
     );
     await expect(button(page, 'Start')).toBeVisible();
   } finally {
@@ -478,7 +596,10 @@ test('?debug shows what a tester needs, as text, and only with ?debug', async ({
   await expect(debug(page)).toContainText('state: listening');
   await expect(debug(page)).toContainText(/frames drawn per second: [1-9]\d/);
   await expect(debug(page)).toContainText(/newest frame age, without the phone's own mic delay: \d{1,3} ms/);
-  await expect(debug(page)).toContainText(/sample rate: \d{4,6} Hz/);
+  await expect(debug(page)).toContainText(/context sample rate: \d{4,6} Hz/);
+  await expect(debug(page)).toContainText(/mic sample rate: (\d{4,6} Hz|-)/);
+  await expect(debug(page)).toContainText('audio context: running');
+  await expect(debug(page)).toContainText('mic track muted: no');
   await expect(debug(page)).toContainText(/"echoCancellation": ?false/);
   await expect(debug(page)).toContainText(/input level, last second: -\d+ dBFS/);
   await expect(debug(page)).not.toContainText(/deviceId|groupId/);

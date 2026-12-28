@@ -5,7 +5,7 @@ let analyzer: Analyzer | undefined;
 
 self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
   if (data.type === 'start') {
-    analyzer = new Analyzer(data.sampleRate);
+    analyzer = new Analyzer(data.sampleRate, data.micSampleRate);
     return;
   }
   const frames = analyzer?.push(data.samples);

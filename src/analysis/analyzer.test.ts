@@ -52,6 +52,15 @@ describe('Analyzer', () => {
     within(frames.at(-1)!.resonance!, 1090, 0.03);
   });
 
+  it('reports no resonance when the mic hears less than the context rate says', () => {
+    const samples = voice(48000, 2);
+    const narrow = new Analyzer(48000, 8000).push(samples);
+    const full = analyze(samples, 48000);
+    expect(narrow.every((f) => f.resonance === null)).toBe(true);
+    expect(narrow).toEqual(full.map((f) => ({ ...f, resonance: null })));
+    expect(new Analyzer(48000, 11000).push(samples)).toEqual(full);
+  });
+
   it('reports medians from the 5th voiced frame and intonation from the 40th', () => {
     const frames = analyze(voice(48000, 2), 48000);
     expect(frames.slice(0, 40).every((f) => f.voiced)).toBe(true);

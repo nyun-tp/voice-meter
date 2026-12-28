@@ -4,6 +4,7 @@ import {
   MEDIAN_MIN_VALUES,
   MEDIAN_WINDOW_S,
   PITCH_STEP_S,
+  RESONANCE_MIN_SAMPLE_RATE,
   RESONANCE_WINDOW_S,
 } from '../config';
 import type { Frame } from '../types';
@@ -37,6 +38,7 @@ function median(values: (number | null)[]): number | null {
 export class Analyzer {
   private readonly sampleRate: number;
   private readonly tracker: PitchTracker;
+  private readonly hearsResonance: boolean;
   // The window being filled: resonance and weight read all of it, pitch its middle.
   private readonly window: Float32Array;
   private readonly middle: Float32Array;
@@ -49,8 +51,10 @@ export class Analyzer {
   // Cleaned voiced frames of the last INTONATION_WINDOW_S.
   private readonly history: Voiced[] = [];
 
-  constructor(sampleRate: number) {
+  /** `micSampleRate` is what the mic itself delivers, which a headset can put far below `sampleRate`. */
+  constructor(sampleRate: number, micSampleRate = sampleRate) {
     this.sampleRate = sampleRate;
+    this.hearsResonance = micSampleRate >= RESONANCE_MIN_SAMPLE_RATE;
     this.tracker = new PitchTracker(sampleRate);
     this.window = new Float32Array(Math.round(RESONANCE_WINDOW_S * sampleRate));
     const start = Math.round((this.window.length - this.tracker.windowSize) / 2);
@@ -84,7 +88,7 @@ export class Analyzer {
     if (pitch === null) return { pitch, resonance: null, weight: null };
     return {
       pitch,
-      resonance: formantSpacing(findFormants(this.window, this.sampleRate)),
+      resonance: this.hearsResonance ? formantSpacing(findFormants(this.window, this.sampleRate)) : null,
       weight: bandBalance(this.window, this.sampleRate),
     };
   }

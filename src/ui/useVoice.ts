@@ -16,6 +16,7 @@ export type AppState =
 interface Session {
   mic: Mic;
   worker?: Worker;
+  lock?: WakeLockSentinel; // keeps the screen awake
 }
 
 export function useVoice() {
@@ -33,6 +34,7 @@ export function useVoice() {
     session.current = null;
     run.worker?.terminate();
     run.mic.stop();
+    run.lock?.release();
     if (next.kind === 'stopped') probe?.stopped(next.reason);
     setState(next);
   };
@@ -68,6 +70,15 @@ export function useVoice() {
       return;
     }
     run.worker = worker;
+    // A locked phone ends the session. Refusal or lack of support only means the screen may sleep.
+    navigator.wakeLock?.request('screen').then(
+      (lock) => {
+        if (session.current !== run) return void lock.release();
+        run.lock = lock;
+        probe?.locked(lock);
+      },
+      () => {},
+    );
     // A worker that cannot load reports no message.
     worker.onerror = (event) => fail(event.message || 'the worker failed to load');
     worker.onmessageerror = () => fail('the worker sent something unreadable');
@@ -84,8 +95,11 @@ export function useVoice() {
     setState({ kind: 'starting' });
     opening.then((info) => {
       if (!info || session.current !== run) return;
-      worker.postMessage({ type: 'start', sampleRate: info.sampleRate } satisfies ToWorker);
-      setLowQuality(info.sampleRate < RESONANCE_MIN_SAMPLE_RATE);
+      const { sampleRate, settings } = info;
+      // A headset can deliver far less than the context's rate.
+      const micSampleRate = settings.sampleRate ? Math.min(sampleRate, settings.sampleRate) : sampleRate;
+      worker.postMessage({ type: 'start', sampleRate, micSampleRate } satisfies ToWorker);
+      setLowQuality(micSampleRate < RESONANCE_MIN_SAMPLE_RATE);
       probe?.opened(info);
       setState({ kind: 'listening' });
     }, fail);

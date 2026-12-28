@@ -3,7 +3,7 @@
 // Resonance: formants by Burg linear prediction.
 export const RESONANCE_WINDOW_S = 0.05;
 export const RESONANCE_SAMPLE_RATE = 11000;
-// Lower input rates cannot hold F4 (above 4 kHz), so no formants are reported.
+// Lower input rates cannot hold F4 (above 4 kHz) or the 5250 Hz low-pass below, so no formants are reported.
 export const RESONANCE_MIN_SAMPLE_RATE = 11000;
 export const RESONANCE_LOWPASS_HZ = 5250;
 export const RESONANCE_LOWPASS_HALF_WIDTH_S = 0.002;
@@ -83,4 +83,5 @@ export const BRIDGE_FRAMES = 2;
 // Screen.
 export const TEXT_REFRESH_MS = 250; // text, and with reduced motion the drawings too
 export const FONT_WAIT_MS = 1000; // drawing waits this long at most for the font
-export const START_DEBOUNCE_MS = 500; // a second press this soon after Start is the same tap
+export const PRESS_DEBOUNCE_MS = 500; // a second press this soon is the same tap
+export const RESUME_WAIT_MS = 2000; // Start waits this long at most for audio to resume

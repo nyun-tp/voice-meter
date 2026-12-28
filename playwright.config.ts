@@ -7,6 +7,7 @@ export default defineConfig({
   testDir: 'e2e',
   globalSetup: './e2e/setup.ts',
   forbidOnly: !!process.env.CI,
+  retries: process.env.CI ? 1 : 0,
   use: { ...devices['Desktop Chrome'], baseURL: URL, launchOptions: { args: fakeMic('high') } },
   // The production build, so the content security policy is tested too.
   webServer: {

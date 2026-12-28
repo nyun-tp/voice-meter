@@ -16,6 +16,8 @@ Estimates of how a voice sounds at this moment, from a few measurements. They ar
 - Very low, creaky voice under 65 Hz is not charted.
 - A very quiet note held with no pauses can drop out after a few seconds.
 - A microphone with a sample rate under 11 kHz cannot show resonance, so the meter does not start.
+- A phone-quality Bluetooth headset can hide the resonance range, so the built-in mic or a wired one is better.
+- The app keeps the screen on while listening, where the browser allows it.
 
 ## Run it
 
@@ -35,7 +37,7 @@ Then open the address it prints, ending in `/voice-meter/`. Browsers only allow 
 
 ## Debug panel
 
-Add `?debug` to the address to see, at the bottom of the page: frames drawn per second, the age of the newest frame, sample rate, microphone settings, input level, state, last stop reason and the last error. It stays on the page; nothing is stored or sent. The frame age leaves out the delay inside the device's own microphone.
+Add `?debug` to the address to see, at the bottom of the page: frames drawn per second, the age of the newest frame, audio context and microphone sample rates, audio context state, whether the mic is muted, whether the screen lock is held, microphone settings, input level, state, last stop reason and the last error. It stays on the page; nothing is stored or sent. The frame age leaves out the delay inside the device's own microphone.
 
 ## Credits
 

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { CHART_SECONDS, FONT_WAIT_MS, START_DEBOUNCE_MS, TEXT_REFRESH_MS } from '../config';
+import { CHART_SECONDS, FONT_WAIT_MS, PRESS_DEBOUNCE_MS, TEXT_REFRESH_MS } from '../config';
 import { score, subRange, zoneOf } from '../scoring';
 import type { Frame, Measure, MeterReading, MicError, StopReason, Zone } from '../types';
 import type { Probe } from './debug';
@@ -15,9 +15,9 @@ const IDLE = 'Your voice stays on this device';
 const KEEP_TALKING = 'Keep talking';
 const LOW_QUALITY = "This microphone's sound quality is too low to read resonance. Try another one.";
 const ERRORS: Record<MicError, string> = {
-  denied: 'Microphone is blocked. Allow it for this page in your browser settings, then tap Start.',
-  'no-mic': 'No microphone found. Connect one, then tap Start.',
-  unsupported: "This browser can't analyze audio. Try the latest Safari or Chrome.",
+  denied: 'Microphone is blocked. Allow it for this page in your browser settings, then reload and tap Start.',
+  'no-mic': 'No microphone available. Connect one or close other apps using it, then tap Start.',
+  unsupported: "Couldn't start listening. Reload the page, or try the latest Safari or Chrome.",
 };
 const STOPPED: Record<Exclude<StopReason, 'user'>, string> = {
   hidden: 'Stopped because you left the page.',
@@ -206,7 +206,7 @@ export function App() {
 
   const running = listening || state.kind === 'starting'; // Stop also cancels the permission prompt
   const [charts, scrolls] = useScrolls(view);
-  const startedAt = useRef(-Infinity);
+  const pressedAt = useRef(-Infinity);
   // Frames arrive in refs; the text catches up with them.
   useTicking(listening);
 
@@ -245,13 +245,11 @@ export function App() {
             type="button"
             className="go"
             onClick={() => {
-              // A second tap this soon is part of the first, not a wish to stop. Timed, as iOS counts taps unreliably.
-              if (performance.now() - startedAt.current < START_DEBOUNCE_MS) return;
+              // A second tap this soon is part of the first, not a new wish. Timed, as iOS counts taps unreliably.
+              if (performance.now() - pressedAt.current < PRESS_DEBOUNCE_MS) return;
+              pressedAt.current = performance.now();
               if (running) stop();
-              else {
-                startedAt.current = performance.now();
-                start();
-              }
+              else start();
             }}
           >
             {running ? 'Stop' : 'Start'}

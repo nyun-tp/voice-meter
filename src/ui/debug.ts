@@ -9,6 +9,7 @@ const SECOND_MS = 1000;
 
 export class Probe {
   private info: MicInfo | null = null;
+  private lock: WakeLockSentinel | null = null;
   private error = 'none';
   private lastStop = 'none';
   private received = 0; // samples this session
@@ -19,6 +20,7 @@ export class Probe {
 
   started(): void {
     this.info = null;
+    this.lock = null;
     this.error = 'none';
     this.received = 0;
     this.levels = [];
@@ -29,6 +31,10 @@ export class Probe {
     // Testers share screenshots of this, so the ids that name their devices are left out.
     const { deviceId: _device, groupId: _group, ...settings } = info.settings;
     this.info = { ...info, settings };
+  }
+
+  locked(lock: WakeLockSentinel): void {
+    this.lock = lock;
   }
 
   heard(samples: Float32Array): void {
@@ -66,6 +72,8 @@ export class Probe {
     const count = recent.reduce((sum, l) => sum + l.count, 0);
     const squares = recent.reduce((sum, l) => sum + l.squares, 0);
     const level = count ? `${Math.round(10 * Math.log10(squares / count))} dBFS` : '-';
+    const now = this.info?.now();
+    const micRate = this.info?.settings.sampleRate;
     return [
       `state: ${state}`,
       `last stop reason: ${this.lastStop}`,
@@ -73,7 +81,11 @@ export class Probe {
       `frames drawn per second: ${this.draws.filter((at) => at > since).length}`,
       `newest frame age, without the phone's own mic delay: ${this.age === null ? '-' : `${Math.round(this.age)} ms`}`,
       `input level, last second: ${level}`,
-      `sample rate: ${this.info ? `${this.info.sampleRate} Hz` : '-'}`,
+      `audio context: ${now?.context ?? '-'}`,
+      `mic track muted: ${now ? (now.muted ? 'yes' : 'no') : '-'}`,
+      `context sample rate: ${this.info ? `${this.info.sampleRate} Hz` : '-'}`,
+      `mic sample rate: ${micRate ? `${micRate} Hz` : '-'}`,
+      `screen lock: ${this.lock && !this.lock.released ? 'held' : 'not held'}`,
       `mic settings: ${this.info ? JSON.stringify(this.info.settings, null, 2) : '-'}`,
     ].join('\n');
   }

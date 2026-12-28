@@ -1,10 +1,15 @@
+import { RESUME_WAIT_MS } from '../config';
 import type { MicError, StopReason } from '../types';
 
 export interface MicHandlers {
   onSamples(samples: Float32Array): void;
   onStop(reason: StopReason): void;
 }
-export interface MicInfo { sampleRate: number; settings: MediaTrackSettings }
+export interface MicInfo {
+  sampleRate: number;
+  settings: MediaTrackSettings;
+  now(): { context: string; muted: boolean };
+}
 
 export class MicFailure extends Error {
   readonly kind: MicError;
@@ -12,6 +17,13 @@ export class MicFailure extends Error {
     super(kind, { cause });
     this.kind = kind;
   }
+}
+
+/** Waits for `work`, but no longer than `ms`. */
+async function atMost(ms: number, work: Promise<unknown>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([work, new Promise((done) => (timer = setTimeout(done, ms)))]);
+  clearTimeout(timer);
 }
 
 const RAW_AUDIO = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
@@ -80,7 +92,8 @@ export class Mic {
       const track = stream.getAudioTracks()[0];
       track.onended = () => end('unplugged');
       await ctx.audioWorklet.addModule(`${import.meta.env.BASE_URL}capture-worklet.js`);
-      await resumed;
+      // While audio is interrupted resume() may never settle; checkState below then ends the session.
+      await atMost(RESUME_WAIT_MS, resumed);
       if (over()) return null;
 
       const capture = new AudioWorkletNode(ctx, 'capture');
@@ -100,7 +113,9 @@ export class Mic {
       };
       ctx.onstatechange = checkState;
       checkState();
-      return over() ? null : { sampleRate: ctx.sampleRate, settings: track.getSettings() };
+      if (over()) return null;
+      const now = () => ({ context: ctx.state, muted: track.muted });
+      return { sampleRate: ctx.sampleRate, settings: track.getSettings(), now };
     } catch (error) {
       if (over()) return null;
       this.session = null;

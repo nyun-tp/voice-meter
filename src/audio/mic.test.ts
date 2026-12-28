@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { RESUME_WAIT_MS } from '../config';
 import { Mic } from './mic';
 
 class FakeTrack {
+  muted = false;
   stop = vi.fn();
   onended: (() => void) | null = null;
   getSettings = () => ({ echoCancellation: false, sampleRate: 44100 });
@@ -44,7 +46,15 @@ beforeEach(() => {
   vi.stubGlobal('AudioContext', FakeContext);
   vi.stubGlobal('AudioWorkletNode', FakeWorkletNode);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+/** Safari during an interruption: resume() neither resolves nor rejects. */
+class StuckContext extends FakeContext {
+  resume = vi.fn(() => new Promise<void>(() => {}));
+}
 
 describe('Mic', () => {
   it('asks for raw audio', async () => {
@@ -59,7 +69,11 @@ describe('Mic', () => {
     const started = new Mic(h).start();
     // Synchronous on purpose: iOS only allows this before the first await.
     expect(contexts[0].resume).toHaveBeenCalled();
-    expect(await started).toEqual({ sampleRate: 44100, settings: { echoCancellation: false, sampleRate: 44100 } });
+    expect(await started).toEqual({
+      sampleRate: 44100,
+      settings: { echoCancellation: false, sampleRate: 44100 },
+      now: expect.any(Function),
+    });
     expect(contexts[0].audioWorklet.addModule).toHaveBeenCalledWith(`${import.meta.env.BASE_URL}capture-worklet.js`);
     const batch = new Float32Array(512);
     nodes[0].port.onmessage!({ data: batch });
@@ -173,5 +187,46 @@ describe('Mic', () => {
     contexts[0].state = 'suspended';
     expect(await started).toBeNull();
     expect(h.onStop.mock.calls).toEqual([['interrupted']]);
+  });
+
+  it('gives up on a resume that never settles, and ends as interrupted', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('AudioContext', StuckContext);
+    const h = handlers();
+    const started = new Mic(h).start();
+    await vi.advanceTimersByTimeAsync(RESUME_WAIT_MS);
+    expect(await started).toBeNull();
+    expect(h.onStop.mock.calls).toEqual([['interrupted']]);
+    expect(tracks[0].stop).toHaveBeenCalled();
+  });
+
+  it('does not count the time the permission prompt is open', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('AudioContext', StuckContext);
+    let grant!: (s: unknown) => void;
+    getUserMedia.mockReturnValue(new Promise((resolve) => (grant = resolve)));
+    const h = handlers();
+    const started = new Mic(h).start();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(h.onStop).not.toHaveBeenCalled();
+    grant(stream());
+    await vi.advanceTimersByTimeAsync(RESUME_WAIT_MS - 1);
+    expect(h.onStop).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await started).toBeNull();
+    expect(h.onStop.mock.calls).toEqual([['interrupted']]);
+  });
+
+  it('leaves no timer behind when resume settles', async () => {
+    vi.useFakeTimers();
+    expect(await new Mic(handlers()).start()).not.toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('can say what the context and the track are doing now', async () => {
+    const info = (await new Mic(handlers()).start())!;
+    expect(info.now()).toEqual({ context: 'running', muted: false });
+    tracks[0].muted = true;
+    expect(info.now()).toEqual({ context: 'running', muted: true });
   });
 });

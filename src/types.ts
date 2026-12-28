@@ -10,7 +10,7 @@ export interface Frame {
   pitch: number | null; // Hz
   resonance: number | null; // Hz spacing, median of the last 1 s since any long silence
   intonation: number | null; // semitones over the last 5 s
-  weight: number | null; // dB, median of the last 1 s
+  weight: number | null; // dB, median of the last 1 s since any long silence
 }
 export interface MeterReading {
   status: 'waiting' | 'live' | 'held';
@@ -18,5 +18,5 @@ export interface MeterReading {
   zone: Zone | null;
   markers: Partial<Record<Measure, number>>; // only measures that are ready
 }
-export type ToWorker = { type: 'start'; sampleRate: number } | { type: 'samples'; samples: Float32Array };
+export type ToWorker = { type: 'start'; sampleRate: number; micSampleRate: number } | { type: 'samples'; samples: Float32Array };
 export type FromWorker = { type: 'frames'; frames: Frame[] };
