@@ -12,5 +12,11 @@ export interface Frame {
   intonation: number | null; // semitones over the last 5 s
   weight: number | null; // dB, median of the last 1 s
 }
+export interface MeterReading {
+  status: 'waiting' | 'live' | 'held';
+  position: number | null; // 0..100, for drawing only
+  zone: Zone | null;
+  markers: Partial<Record<Measure, number>>; // only measures that are ready
+}
 export type ToWorker = { type: 'start'; sampleRate: number } | { type: 'samples'; samples: Float32Array };
 export type FromWorker = { type: 'frames'; frames: Frame[] };

@@ -61,3 +61,9 @@ export const SCORE_POINTS = {
 export const ANDROGYNOUS_SCORES = [40, 60];
 // Lowest pitch in Hz of each sub-range above bass.
 export const SUB_RANGE_FROM_HZ = { baritone: 100, tenor: 125, alto: 160, soprano: 210 };
+
+// The meter: each measure's share of the blend. A missing measure's share goes to the others.
+export const METER_SHARES = { pitch: 40, resonance: 40, intonation: 10, weight: 10 };
+export const METER_FRAMES = 120; // voiced frames averaged
+export const METER_MIN_FRAMES = 40; // with pitch and resonance, before the first reading
+export const HOLD_AFTER_S = 0.3; // of silence
