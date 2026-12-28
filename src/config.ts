@@ -35,3 +35,24 @@ export const FLOOR_MAX_DBFS = -50;
 export const FLOOR_START_DBFS = -60;
 export const FLOOR_START_S = 0.25;
 export const OCTAVE_JUMP_SEMITONES = 10;
+
+// Vocal weight: energy in the upper band over energy in the lower one, in dB.
+export const WEIGHT_LOW_FROM_HZ = 50;
+export const WEIGHT_SPLIT_HZ = 1000; // belongs to the upper band
+export const WEIGHT_HIGH_TO_HZ = 5000;
+
+// Intonation: distance between two percentiles of the voiced pitches.
+export const SWING_PERCENTILES = [0.1, 0.9];
+export const SWING_MIN_VALUES = 40;
+
+// Scoring, from 0 (masculine) to 100 (feminine): [value, score] points by ascending value, flat past the ends.
+export const SCORE_POINTS = {
+  pitch: [[85, 0], [145, 40], [175, 60], [235, 100]], // Hz
+  resonance: [[950, 0], [1230, 100]], // formant spacing, Hz
+  intonation: [[1, 0], [11, 100]], // semitones
+  weight: [[-26, 100], [-10, 0]], // band balance, dB
+};
+// Scores from the first to the second, both included, are androgynous.
+export const ANDROGYNOUS_SCORES = [40, 60];
+// Lowest pitch in Hz of each sub-range above bass.
+export const SUB_RANGE_FROM_HZ = { baritone: 100, tenor: 125, alto: 160, soprano: 210 };
