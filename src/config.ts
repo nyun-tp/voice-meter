@@ -83,3 +83,4 @@ export const BRIDGE_FRAMES = 2;
 // Screen.
 export const TEXT_REFRESH_MS = 250; // text, and with reduced motion the drawings too
 export const FONT_WAIT_MS = 1000; // drawing waits this long at most for the font
+export const START_DEBOUNCE_MS = 500; // a second press this soon after Start is the same tap

@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { chromium, expect, test as base, type Page } from '@playwright/test';
+import { START_DEBOUNCE_MS } from '../src/config';
 import { fakeMic } from './voices';
 
 // Any console error or CSP violation fails the test.
@@ -123,6 +125,9 @@ const hide = (page: Page) =>
 
 const debug = (page: Page) => page.locator('pre.debug');
 
+/** Waits out the time in which a second press counts as part of the tap on Start. */
+const pastDoubleTap = (page: Page) => page.waitForTimeout(START_DEBOUNCE_MS + 50);
+
 const pictures = (page: Page) =>
   page.locator('canvas').evaluateAll((all) => all.map((c) => (c as HTMLCanvasElement).toDataURL()));
 
@@ -223,8 +228,10 @@ test('no animation frames are requested after Stop', async ({ page }) => {
 test('a double tap opens one mic and one worker', async ({ page }) => {
   const count = await spy(page);
   await page.goto('./');
-  await button(page, 'Start').dblclick();
+  await button(page, 'Start').click();
+  await button(page, 'Stop').click(); // a second, separate tap on the same button
   await expect(word(page)).toHaveText('Feminine', { timeout: 5000 });
+  await expect(button(page, 'Stop')).toBeVisible();
   expect(await count()).toEqual({ opened: 1, live: 1, workers: 1, made: 1 });
 });
 
@@ -235,6 +242,7 @@ test('Stop cancels while the permission prompt is open, and a late grant leaves 
   const count = await spy(page);
   await page.goto('./');
   await button(page, 'Start').click();
+  await pastDoubleTap(page);
   await button(page, 'Stop').click();
   await expect(button(page, 'Start')).toBeVisible();
   await expect(word(page)).toHaveText('Your voice stays on this device');
@@ -473,6 +481,8 @@ test('?debug shows what a tester needs, as text, and only with ?debug', async ({
   await expect(debug(page)).toContainText(/sample rate: \d{4,6} Hz/);
   await expect(debug(page)).toContainText(/"echoCancellation": ?false/);
   await expect(debug(page)).toContainText(/input level, last second: -\d+ dBFS/);
+  await expect(debug(page)).not.toContainText(/deviceId|groupId/);
+  await pastDoubleTap(page);
   await button(page, 'Stop').click();
   await expect(debug(page)).toContainText('state: stopped');
   await expect(debug(page)).toContainText('last stop reason: user');
@@ -488,4 +498,22 @@ test('?debug names the error behind a refused mic', async ({ page }) => {
   await page.goto('./?debug');
   await button(page, 'Start').click();
   await expect(debug(page)).toContainText('error: NotAllowedError: nope');
+});
+
+test('the license texts of everything bundled are served with the app', async ({ request }) => {
+  const served = await (await request.get('./licenses.txt')).text();
+  const text = (path: string) => readFileSync(new URL(`../node_modules/${path}`, import.meta.url), 'utf8').trim();
+  for (const path of [
+    'react/LICENSE',
+    'react-dom/LICENSE',
+    'scheduler/LICENSE',
+    'pitchy/LICENSE',
+    '@fontsource-variable/nunito/LICENSE',
+    'rolldown/LICENSE',
+  ]) {
+    expect(served, path).toContain(text(path));
+  }
+  expect(served).toContain(text('fft.js/README.md').split('#### LICENSE')[1].trim());
+  expect(served).toContain(text('vite/LICENSE.md').split('# Licenses of bundled dependencies')[0].trim());
+  expect(await (await request.get('./')).text()).toContain('licenses.txt');
 });

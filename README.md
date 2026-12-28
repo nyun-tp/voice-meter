@@ -45,3 +45,5 @@ Add `?debug` to the address to see, at the bottom of the page: frames drawn per 
 | [pitchy](https://github.com/ianprime0509/pitchy), pitch detection | Ian Johnson | MIT |
 | [fft.js](https://github.com/indutny/fft.js), Fourier transform | Fedor Indutny | MIT |
 | [Nunito](https://github.com/googlefonts/nunito), font | The Nunito Project Authors | SIL Open Font License 1.1 |
+
+The full license texts of everything bundled into the built app are in [public/licenses.txt](public/licenses.txt), which is published beside it.

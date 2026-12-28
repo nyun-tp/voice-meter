@@ -26,7 +26,9 @@ export class Probe {
   }
 
   opened(info: MicInfo): void {
-    this.info = info;
+    // Testers share screenshots of this, so the ids that name their devices are left out.
+    const { deviceId: _device, groupId: _group, ...settings } = info.settings;
+    this.info = { ...info, settings };
   }
 
   heard(samples: Float32Array): void {

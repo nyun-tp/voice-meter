@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { CHART_SECONDS, FONT_WAIT_MS, TEXT_REFRESH_MS } from '../config';
+import { CHART_SECONDS, FONT_WAIT_MS, START_DEBOUNCE_MS, TEXT_REFRESH_MS } from '../config';
 import { score, subRange, zoneOf } from '../scoring';
 import type { Frame, Measure, MeterReading, MicError, StopReason, Zone } from '../types';
 import type { Probe } from './debug';
@@ -206,6 +206,7 @@ export function App() {
 
   const running = listening || state.kind === 'starting'; // Stop also cancels the permission prompt
   const [charts, scrolls] = useScrolls(view);
+  const startedAt = useRef(-Infinity);
   // Frames arrive in refs; the text catches up with them.
   useTicking(listening);
 
@@ -243,11 +244,14 @@ export function App() {
           <button
             type="button"
             className="go"
-            onClick={(event) => {
-              // The second half of a double tap on Start is not a wish to cancel.
-              if (state.kind === 'starting' && event.detail > 1) return;
+            onClick={() => {
+              // A second tap this soon is part of the first, not a wish to stop. Timed, as iOS counts taps unreliably.
+              if (performance.now() - startedAt.current < START_DEBOUNCE_MS) return;
               if (running) stop();
-              else start();
+              else {
+                startedAt.current = performance.now();
+                start();
+              }
             }}
           >
             {running ? 'Stop' : 'Start'}
