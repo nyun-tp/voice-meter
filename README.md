@@ -11,7 +11,7 @@ The map is this app's own drawing of the idea of the Fullness Chart by Clover Gr
 
 ## Your audio stays on your device
 
-All analysis runs in your browser, and nothing is sent anywhere. Sound is kept only when you tap Record, only in this browser, until you delete it. Which view you chose is kept too.
+All analysis runs in your browser, and on the published page nothing is sent anywhere. Sound is kept only when you tap Record, only in this browser (and, under `npm run dev`, [in `assets/`](#clips-on-your-own-computer)), until you delete it. Which view you chose is kept too.
 
 ## Clips
 
@@ -22,6 +22,12 @@ A clip made with an earlier version of the app keeps the words and chart scales 
 Closing or reloading the page loses a clip you are still recording; the browser may ask first, but do not count on it, least of all on a phone.
 
 Safari can erase a site's data after about a week without a visit, so use Save file for clips you want to keep.
+
+### Clips on your own computer
+
+Under `npm run dev`, each clip is also saved by itself to `assets/` in the project folder, as the same WAV and JSON that Save file makes (a second clip begun in the same second gets `-2`). A changed note rewrites the JSON, and clips already in the browser are saved when the page loads. **Deleting a clip in the app deletes its two files.** Git ignores `assets/`; these are voice recordings, so keep it that way.
+
+The published page and builds do none of this, and neither does `npm run phone` or a dev server opened to the network with `--host`.
 
 ## What the readings are
 
@@ -60,7 +66,7 @@ Then open the address it prints, ending in `/voice-meter/`. This listens on this
 
 This serves the same app over HTTPS to your local network. On a phone on the same Wi-Fi, open the `Network` address it prints, ending in `/voice-meter/`. The certificate is made on your computer, so the phone warns about it once; accept it to carry on. While it runs, anyone on that Wi-Fi can open the page, and so can anyone on another network your computer has joined, such as a VPN, so stop it when you are done.
 
-They can also ask it for files in the project folder, so don't keep saved clips there. In this mode it refuses `docs/`, `.superpowers/`, `.git/`, `.wav` files, saved clips' `voice-clip-*.json` and the usual secret files. Everything else in the folder can still be read, including a clip you have renamed to something else ending in `.json`.
+They can also ask it for files in the project folder, so don't keep renamed clips there. In this mode it refuses `docs/`, `.superpowers/`, `.git/`, `.wav` files, saved clips' `voice-clip-*` (those in `assets/` too) and the usual secret files. Everything else in the folder can still be read, including a clip you have renamed to something else ending in `.json`.
 
 Clips are kept separately for each address: `localhost`, the phone address and a published page each have their own.
 

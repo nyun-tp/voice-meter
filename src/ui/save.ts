@@ -2,7 +2,7 @@
 import type { ClipDetails } from '../clips/recording';
 import { DOWNLOAD_URL_LIFE_MS } from '../config';
 
-function files(clip: ClipDetails, sound: Blob): File[] {
+export function files(clip: ClipDetails, sound: Blob): File[] {
   const two = (n: number) => String(n).padStart(2, '0');
   const at = new Date(clip.recordedAt);
   const name =

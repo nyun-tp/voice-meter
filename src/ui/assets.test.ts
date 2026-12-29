@@ -1,0 +1,239 @@
+// The dev server's copy of each clip in assets/, run against a real server in a temporary folder.
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
+import { request as secureRequest } from 'node:https';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createServer, type InlineConfig, type ViteDevServer } from 'vite';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Clip, ClipDetails } from '../clips/recording';
+import { listClips, loadWav } from '../clips/store';
+import { catchUp, noteToAssets, removeFromAssets, saveToAssets } from './assets';
+
+vi.mock('../clips/store', () => ({ listClips: vi.fn(), loadWav: vi.fn() }));
+
+const CONFIG = fileURLToPath(new URL('../../vite.config.ts', import.meta.url));
+const AT = new Date(2026, 0, 2, 3, 4, 5, 6).getTime();
+const NAME = 'voice-clip-2026-01-02-030405';
+const ISO = new Date(AT).toISOString();
+const realFetch = fetch;
+
+let root: string;
+let server: ViteDevServer | undefined;
+let origin: string;
+let address: string; // what the server listens on
+let sent: string[]; // "METHOD file" of every request the client made
+
+const assets = (...path: string[]) => join(root, 'assets', ...path);
+const held = () => (existsSync(assets()) ? readdirSync(assets()).sort() : []);
+const json = (file = `${NAME}.json`) => JSON.parse(readFileSync(assets(file), 'utf8'));
+
+const details = (over: Partial<ClipDetails> = {}): ClipDetails =>
+  ({ id: 'a', recordedAt: AT, seconds: 1, note: '', frames: [], ...over }) as ClipDetails;
+const clip = (over: Partial<ClipDetails> = {}, byte = 1): Clip => ({ details: details(over), wav: new Uint8Array([byte, 2, 3]).buffer });
+
+async function start(config: InlineConfig = {}): Promise<void> {
+  server = await createServer({ root, configFile: CONFIG, logLevel: 'silent', ...config, server: { port: 0, ...config.server } });
+  await server.listen();
+  const { port } = server.httpServer!.address() as AddressInfo;
+  address = config.server?.host === '127.0.0.1' ? '127.0.0.1' : 'localhost';
+  origin = `http://localhost:${port}`;
+}
+
+/** A request with any headers at all, as `fetch` will not send a made-up Host. */
+function raw(method: string, file: string, headers: Record<string, string> = {}, body: string | Buffer = ''): Promise<number> {
+  const { port, host, protocol } = new URL(origin);
+  return new Promise((done, fail) => {
+    const sending = (protocol === 'https:' ? secureRequest : request)(
+      {
+        host: address, port, method, path: `/voice-meter/${file}`, rejectUnauthorized: false,
+        headers: { host, origin, 'x-clip-at': ISO, ...headers },
+      },
+      (response) => {
+        response.resume();
+        done(response.statusCode!);
+      },
+    );
+    sending.on('error', fail).end(body);
+  });
+}
+const put = (file: string, headers?: Record<string, string>, body: string | Buffer = JSON.stringify({ recordedAt: ISO })) =>
+  raw('PUT', `__assets/${file}`, headers, body);
+
+beforeEach(async () => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'assets-test-')));
+  sent = [];
+  vi.stubEnv('SAVE_TO_ASSETS', '1');
+  vi.stubEnv('BASE_URL', '/voice-meter/');
+  // What a browser does with the app's relative addresses.
+  vi.stubGlobal('fetch', (path: string, init: RequestInit) => {
+    sent.push(`${init.method} ${path.split('__assets/')[1]}`);
+    return realFetch(origin + path, { ...init, headers: { ...(init.headers as Record<string, string>), origin } });
+  });
+  vi.mocked(listClips).mockReset();
+  vi.mocked(loadWav).mockReset();
+});
+
+afterEach(async () => {
+  await server?.close();
+  server = undefined;
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe('the dev server', () => {
+  beforeEach(() => start());
+
+  it('saves a recording as the two files Save file makes', async () => {
+    await saveToAssets(clip({ note: 'hi' }));
+    expect(held()).toEqual([`${NAME}.json`, `${NAME}.wav`]);
+    expect([...readFileSync(assets(`${NAME}.wav`))]).toEqual([1, 2, 3]);
+    expect(json()).toEqual({ recordedAt: ISO, seconds: 1, note: 'hi', frames: [] });
+  });
+
+  it('rewrites the numbers when the note changes', async () => {
+    await saveToAssets(clip());
+    await noteToAssets(details({ note: 'new' }));
+    expect(json().note).toBe('new');
+    expect(held()).toHaveLength(2);
+  });
+
+  it('deletes both files', async () => {
+    await saveToAssets(clip());
+    await removeFromAssets(details());
+    expect(held()).toEqual([]);
+  });
+
+  it('keeps two clips of the same second apart, and deletes only the one asked for', async () => {
+    await saveToAssets(clip({}, 1));
+    await saveToAssets(clip({ id: 'b', recordedAt: AT + 1 }, 9));
+    expect(held()).toEqual([`${NAME}-2.json`, `${NAME}-2.wav`, `${NAME}.json`, `${NAME}.wav`]);
+    expect(readFileSync(assets(`${NAME}.wav`))[0]).toBe(1);
+    expect(readFileSync(assets(`${NAME}-2.wav`))[0]).toBe(9);
+    await removeFromAssets(details());
+    expect(held()).toEqual([`${NAME}-2.json`, `${NAME}-2.wav`]);
+  });
+
+  it('refuses other websites', async () => {
+    await saveToAssets(clip());
+    const { port } = new URL(origin);
+    for (const headers of <Record<string, string>[]>[
+      { origin: 'http://example.com' },
+      { origin: 'http://localhost:1' }, // another app on this computer
+      { origin: 'null' },
+      { origin: '' },
+      { host: `example.com:${port}`, origin: `http://example.com:${port}` }, // a name pointed at this computer
+      { 'x-clip-at': '' },
+    ]) {
+      // 403 from here, or refused earlier by Vite's own host check.
+      expect(await put(`${NAME}.json`, headers, '{"recordedAt":"x"}'), JSON.stringify(headers)).toBeGreaterThanOrEqual(400);
+      expect(await raw('DELETE', `__assets/${NAME}`, headers), JSON.stringify(headers)).toBeGreaterThanOrEqual(400);
+    }
+    expect(held()).toEqual([`${NAME}.json`, `${NAME}.wav`]);
+    expect(json().note).toBe('');
+  });
+
+  it.each([
+    'notes.txt',
+    `${NAME}.txt`,
+    `${NAME}-2.json`,
+    `${NAME}.json.exe`,
+    `..%2F${NAME}.json`,
+    `../${NAME}.json`,
+    `sub/${NAME}.json`,
+    'voice-clip-2026-1-2-030405.json',
+  ])('refuses the name %s', async (file) => {
+    expect(await put(file)).toBeGreaterThanOrEqual(400);
+    expect(held()).toEqual([]);
+    expect(readdirSync(root).filter((f) => f.startsWith('voice-clip'))).toEqual([]);
+  });
+
+  it('refuses a body too large for a clip', async () => {
+    expect(await put(`${NAME}.json`, {}, Buffer.alloc(6_000_000, 32))).toBe(413);
+    expect(await put(`${NAME}.json`)).toBe(204);
+    expect(await put(`${NAME}.wav`, {}, Buffer.alloc(23_040_045))).toBe(413);
+    expect(await put(`${NAME}.wav`, {}, Buffer.alloc(23_040_044))).toBe(204); // 60 s at 192 kHz
+    expect(held()).toEqual([`${NAME}.json`, `${NAME}.wav`]);
+  });
+
+  it('does not follow a symlink out of assets', async () => {
+    const outside = join(root, 'outside');
+    writeFileSync(outside, 'mine');
+    mkdirSync(assets());
+    symlinkSync(outside, assets(`${NAME}.wav`));
+    symlinkSync(outside, assets(`${NAME}.json`));
+    await saveToAssets(clip());
+    await removeFromAssets(details());
+    expect(readFileSync(outside, 'utf8')).toBe('mine');
+  });
+
+  it('writes nothing when assets itself is a symlink', async () => {
+    mkdirSync(join(root, 'elsewhere'));
+    symlinkSync(join(root, 'elsewhere'), assets());
+    await expect(saveToAssets(clip())).rejects.toThrow();
+    expect(readdirSync(join(root, 'elsewhere'))).toEqual([]);
+  });
+
+  it('does not hand the files back', async () => {
+    await saveToAssets(clip());
+    for (const file of [`assets/${NAME}.json`, `assets/${NAME}.wav`, `assets/${NAME}.json?raw`, `@fs${assets(`${NAME}.wav`)}`]) {
+      expect(await raw('GET', file), file).toBe(403);
+    }
+  });
+
+  it('saves on load what is missing, one at a time, and nothing twice', async () => {
+    const old = details({ id: 'old', recordedAt: AT - 60_000 });
+    await saveToAssets(clip());
+    vi.mocked(listClips).mockResolvedValue([details(), old]);
+    let loading = 0;
+    let most = 0;
+    vi.mocked(loadWav).mockImplementation(async () => {
+      most = Math.max(most, ++loading);
+      await new Promise((done) => setTimeout(done, 5));
+      loading--;
+      return new ArrayBuffer(4);
+    });
+    sent = [];
+    await catchUp();
+    expect(vi.mocked(loadWav).mock.calls).toEqual([['old']]);
+    expect(sent.filter((s) => s.startsWith('PUT'))).toHaveLength(2);
+    expect(held()).toHaveLength(4);
+    rmSync(assets(`${NAME}.wav`));
+    await catchUp();
+    expect(held()).toHaveLength(4);
+    expect(most).toBe(1);
+    sent = [];
+    await catchUp();
+    expect(sent.filter((s) => s.startsWith('PUT'))).toEqual([]);
+  });
+
+  it('does not bring back a clip deleted while catching up', async () => {
+    vi.mocked(listClips).mockResolvedValueOnce([details()]).mockResolvedValue([]); // gone by its turn
+    await catchUp();
+    expect(held()).toEqual([]);
+  });
+});
+
+it.each<[string, InlineConfig]>([
+  ['phone mode', { mode: 'phone', server: { host: '127.0.0.1' } }],
+  ['a server open to the network', { server: { host: true } }],
+])('is off in %s', async (_, config) => {
+  await start(config);
+  if (config.mode === 'phone') origin = origin.replace('http:', 'https:');
+  expect(server!.config.define?.['import.meta.env.SAVE_TO_ASSETS']).toBe('""');
+  expect(await put(`${NAME}.json`)).toBe(404);
+  expect(existsSync(assets())).toBe(false);
+});
+
+it('sends nothing when off', async () => {
+  vi.stubEnv('SAVE_TO_ASSETS', '');
+  vi.mocked(listClips).mockResolvedValue([details()]);
+  await saveToAssets(clip());
+  await noteToAssets(details());
+  await removeFromAssets(details());
+  await catchUp();
+  expect(sent).toEqual([]);
+});

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Clip, ClipDetails } from '../clips/recording';
 import { deleteClip, listClips, saveClip, saveDetails } from '../clips/store';
+import { ASSETS_NOT_DELETED, ASSETS_NOT_SAVED, catchUp, noteToAssets, removeFromAssets, saveToAssets } from './assets';
 
 const TOO_SHORT = 'Clip too short to keep. Record at least 1 second.';
 const NOT_SAVED = "Couldn't save the clip. Storage may be full or turned off.";
@@ -17,7 +18,14 @@ export function useClips() {
   /** Reads the list again: another tab may have changed it. */
   const refresh = (): Promise<void> => listClips().then(setClips, () => setNotice(NOT_READ));
 
+  // Each call asks for `DEV` itself, so that the build drops the lot.
+  /** The copies in assets/ come after the browser's, and failing only says so. */
+  const copy = (done: Promise<void>, failed = ASSETS_NOT_SAVED): void => void done.catch(() => setNotice(failed));
+
   useEffect(() => void refresh(), []);
+  useEffect(() => {
+    if (import.meta.env.DEV) copy(catchUp());
+  }, []);
 
   /** Takes a finished recording: `build` gives a clip, or null when too short. */
   const add = (build: () => Clip | null): void => {
@@ -34,14 +42,21 @@ export function useClips() {
       navigator.storage?.persist?.().catch(() => {});
     }
     saveClip(clip).then(
-      () => setClips((all) => [clip.details, ...all]),
+      () => {
+        setClips((all) => [clip.details, ...all]);
+        if (import.meta.env.DEV) copy(saveToAssets(clip));
+      },
       () => setNotice(NOT_SAVED),
     );
   };
 
   const remove = (id: string): void => {
+    const gone = clips.find((c) => c.id === id);
     deleteClip(id).then(
-      () => setClips((all) => all.filter((c) => c.id !== id)),
+      () => {
+        setClips((all) => all.filter((c) => c.id !== id));
+        if (import.meta.env.DEV && gone) copy(removeFromAssets(gone), ASSETS_NOT_DELETED);
+      },
       () => setNotice(NOT_DELETED),
     );
   };
@@ -52,6 +67,7 @@ export function useClips() {
     saveDetails(next).then(
       (there) => {
         if (!there) setClips((all) => all.filter((c) => c.id !== clip.id));
+        else if (import.meta.env.DEV) copy(noteToAssets(next));
       },
       () => setNotice(NOTE_NOT_SAVED),
     );

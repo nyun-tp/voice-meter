@@ -1,5 +1,6 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
+import { saveClips } from './assets-plugin.ts';
 
 // Build only: the dev server needs inline scripts and a websocket.
 const contentSecurityPolicy: Plugin = {
@@ -22,13 +23,17 @@ export default defineConfig(async ({ mode }) => {
   const phone = mode === 'phone';
   return {
     base: '/voice-meter/',
-    plugins: [react(), contentSecurityPolicy, phone && (await import('@vitejs/plugin-basic-ssl')).default()],
+    plugins: [react(), contentSecurityPolicy, saveClips, phone && (await import('@vitejs/plugin-basic-ssl')).default()],
     server: {
       host: phone, // otherwise localhost only
-      // Others on the network can ask for files, so keep these from them. A list replaces Vite's own, repeated first.
-      fs: phone
-        ? { deny: ['.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**', '**/.superpowers/**', '**/docs/**', '*.wav', 'voice-clip-*.json'] }
-        : {},
+      // Vite would hand a saved clip to other pages on this computer, and in phone mode others on the network can
+      // ask for files. A list replaces Vite's own, repeated first.
+      fs: {
+        deny: [
+          ...['.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**', 'voice-clip-*'],
+          ...(phone ? ['**/.superpowers/**', '**/docs/**', '*.wav'] : []),
+        ],
+      },
     },
     // Only the worker imports this, so Vite would find it at the first Start and reload the page under it.
     optimizeDeps: { include: ['pitchy'] },
