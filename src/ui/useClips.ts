@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Clip, ClipDetails } from '../clips/recording';
 import { deleteClip, listClips, saveClip, saveDetails } from '../clips/store';
-import { ASSETS_NOT_DELETED, ASSETS_NOT_SAVED, catchUp, noteToAssets, removeFromAssets, saveToAssets } from './assets';
+import { ASSETS_NOT_SAVED, catchUp, noteToAssets, notDeleted, removeFromAssets, saveToAssets } from './assets';
 
 const TOO_SHORT = 'Clip too short to keep. Record at least 1 second.';
 const NOT_SAVED = "Couldn't save the clip. Storage may be full or turned off.";
@@ -58,7 +58,7 @@ export function useClips() {
     deleteClip(id).then(
       () => {
         setClips((all) => all.filter((c) => c.id !== id));
-        if (import.meta.env.DEV && gone) copy(removeFromAssets(gone), ASSETS_NOT_DELETED);
+        if (import.meta.env.DEV && gone) copy(removeFromAssets(gone), notDeleted(gone));
       },
       () => setNotice(NOT_DELETED),
     );

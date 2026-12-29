@@ -85,6 +85,20 @@ test('a failed save says so and keeps the clip', async ({ page, errors }) => {
   expected(errors, /500|Failed to load resource/);
 });
 
+test('a delete with the server gone names the files to remove', async ({ page, errors }) => {
+  rmSync(join(root, 'assets'), { recursive: true, force: true });
+  await record(page);
+  await expect.poll(held).toHaveLength(2);
+  const name = held()[0].replace('.json', '');
+  await button(page, 'Stop').click();
+  await page.route('**/__assets/**', (route) => route.abort('connectionrefused'));
+  page.on('dialog', (asked) => void asked.accept());
+  await page.getByRole('button', { name: 'Clips (1)' }).click();
+  await button(page.getByRole('dialog'), 'Delete').click();
+  await expect(page.getByText(`Couldn't delete this clip's files from the assets folder. Remove ${name} by hand.`)).toBeVisible();
+  expected(errors, /ERR_CONNECTION_REFUSED/);
+});
+
 test('the production build holds none of this', () => {
   // dist/ was just built for the preview server the other specs use.
   const built = readdirSync('dist', { recursive: true, encoding: 'utf8' });

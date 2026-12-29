@@ -4,7 +4,6 @@ import { getClip, listClips, loadWav } from '../clips/store';
 import { files } from './save';
 
 export const ASSETS_NOT_SAVED = "Couldn't save this clip to the assets folder.";
-export const ASSETS_NOT_DELETED = "Couldn't delete this clip's files from the assets folder.";
 
 // Each use is written out, so the build sees `DEV` is false and drops what follows it.
 let last: Promise<unknown> = Promise.resolve();
@@ -18,6 +17,10 @@ function inTurn(work: () => Promise<void>): Promise<void> {
 
 const wavAndJson = (clip: ClipDetails, sound: Blob = new Blob()) => files(clip, sound);
 const baseName = (clip: ClipDetails) => wavAndJson(clip)[0].name.replace('.wav', '');
+
+/** The files stay, so say which they are. */
+export const notDeleted = (clip: ClipDetails): string =>
+  `Couldn't delete this clip's files from the assets folder. Remove ${baseName(clip)} by hand.`;
 
 async function send(method: string, file: string, clip: ClipDetails, body?: Blob): Promise<number> {
   const response = await fetch(`${import.meta.env.BASE_URL}__assets/${file}`, {
