@@ -105,6 +105,45 @@ test('the Fullness view says the region, and keeps it after Stop', async ({ page
   await expect(map(page).locator('.title p')).toHaveText(REGION);
 });
 
+/** Where the map's heart is, each way from 0 (left, top) to 1: the middle of the pixels in the voice's own colour. */
+const heartAt = (page: Page) =>
+  page.getByRole('img', { name: /^Fullness map:/ }).evaluate((canvas: HTMLCanvasElement) => {
+    const { width, height } = canvas;
+    const { data } = canvas.getContext('2d')!.getImageData(0, 0, width, height);
+    let n = 0;
+    let across = 0;
+    let down = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (Math.abs(data[i] - 0xa8) + Math.abs(data[i + 1] - 0x1a) + Math.abs(data[i + 2] - 0x9a) > 12) continue;
+      n++;
+      across += (i / 4) % width;
+      down += Math.floor(i / 4 / width);
+    }
+    return { across: across / n / width, down: down / n / height };
+  });
+
+for (const [voice, region, where, left, top] of [
+  ['smallHeavy', 'Overfull', 'upper left', true, true],
+  ['largeLight', 'Underfull', 'lower right', false, false],
+] as const) {
+  test(`a ${voice} voice reads ${region}, with the heart ${where}`, async ({ baseURL, errors }) => {
+    const browser = await chromium.launch({ args: fakeMic(voice) });
+    try {
+      const page = await browser.newPage({ baseURL });
+      watch(page, errors);
+      await listen(page);
+      await expect(map(page).locator('.title p')).toHaveText(new RegExp(`^${region}-`), { timeout: 8000 });
+      await button(page, 'Stop').click();
+      const at = await heartAt(page);
+      // Well to one side of the middle, so that a heart merely near it does not pass.
+      expect(left ? at.across : 1 - at.across, `across ${at.across}`).toBeLessThan(0.35);
+      expect(top ? at.down : 1 - at.down, `down ${at.down}`).toBeLessThan(0.35);
+    } finally {
+      await browser.close();
+    }
+  });
+}
+
 test('a saved view is kept', async ({ page }) => {
   await page.goto('./');
   for (const view of ['Even', 'Pitch focus', 'Fullness']) {

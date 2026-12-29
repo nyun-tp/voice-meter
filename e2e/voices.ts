@@ -1,6 +1,12 @@
 import { fileURLToPath } from 'node:url';
 
-export const VOICES = { high: { f0: 220, spacing: 1180 }, low: { f0: 100, spacing: 970 } };
+export const VOICES = {
+  high: { f0: 220, spacing: 1180 },
+  low: { f0: 100, spacing: 970 },
+  // For the fullness map: a weak first harmonic reads heavy, a strong one light.
+  smallHeavy: { f0: 200, spacing: 1450, h1Db: -12 },
+  largeLight: { f0: 110, spacing: 950, h1Db: 18 },
+};
 
 export const wavPath = (voice: keyof typeof VOICES): string =>
   fileURLToPath(new URL(`../node_modules/.cache/voice-meter/${voice}.wav`, import.meta.url));
