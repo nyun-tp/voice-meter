@@ -6,7 +6,7 @@ import { describe as inWords } from './ui/words';
 describe('score', () => {
   it.each([
     ['pitch', 60, 0], ['pitch', 85, 0], ['pitch', 145, 40], ['pitch', 160, 50], ['pitch', 175, 60], ['pitch', 235, 100], ['pitch', 400, 100],
-    ['resonance', 955, 0], ['resonance', 1117.5, 50], ['resonance', 1280, 100],
+    ['resonance', 900, 0], ['resonance', 955, 0], ['resonance', 1092.5, 50], ['resonance', 1230, 100], ['resonance', 1300, 100],
     ['intonation', 1, 0], ['intonation', 6, 60], ['intonation', 9.5, 80], ['intonation', 13, 100],
     ['weight', -3, 0], ['weight', 2, 0], ['weight', 3.5, 20], ['weight', 5, 40], ['weight', 7, 50], ['weight', 9, 60], ['weight', 13.5, 80], ['weight', 18, 100], ['weight', 25, 100],
   ] as const)('%s %d scores %d', (measure, value, expected) => {
@@ -26,6 +26,14 @@ describe('vocal weight words', () => {
   });
 });
 
+describe('words for the number shown', () => {
+  it.each([
+    [4.4, '4 dB', 'heavy'], [4.6, '5 dB', 'medium'], [9.4, '9 dB', 'medium'], [9.6, '10 dB', 'light'],
+  ] as const)('%d dB shows as %s, %s', (db, shown, word) => {
+    expect(inWords('weight', db, true)).toEqual([shown, word]);
+  });
+});
+
 describe('subRange', () => {
   it('places sub-range edges', () => {
     expect([99, 100, 125, 160, 210].map((hz) => subRange(hz))).toEqual(['bass', 'baritone', 'tenor', 'alto', 'soprano']);
@@ -36,7 +44,7 @@ describe('valueAt', () => {
   it.each([
     ['pitch', 40, 145],
     ['pitch', 60, 175],
-    ['resonance', 40, 1085],
+    ['resonance', 40, 1065],
     ['intonation', 40, 13 / 3],
     ['intonation', 60, 6],
     ['weight', 40, 5],

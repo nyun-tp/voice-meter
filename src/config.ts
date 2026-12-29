@@ -72,9 +72,10 @@ export const INTONATION_WINDOW_S = 10; // of listening, pauses included
 // The ends of intonation are wide, so that normal talking does not read as flat, and so is the light end of weight, so
 // that light voices do not sit past the top; both checked against 40 public audiobook readers. The rest of weight is by
 // choice: 2 dB is the heaviest it goes, under 5 dB reads heavy, 5 to 9 medium, and above that light.
+// The small end of size is by choice too: at 1230 Hz, so that a small voice sits near it.
 export const SCORE_POINTS = {
   pitch: [[85, 0], [145, 40], [175, 60], [235, 100]], // Hz
-  resonance: [[955, 0], [1280, 100]], // formant spacing, Hz
+  resonance: [[955, 0], [1230, 100]], // formant spacing, Hz
   intonation: [[1, 0], [6, 60], [13, 100]], // semitones
   weight: [[2, 0], [5, 40], [9, 60], [18, 100]], // H1*-H2*, dB: heavy to light
 };

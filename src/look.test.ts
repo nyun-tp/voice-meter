@@ -147,6 +147,17 @@ describe('a clip recorded with other scales', () => {
     expect(words('weight', 4, true)).toEqual(['4 dB', 'heavy']);
   });
 
+  it('keeps its own size scale when saved before 1230 Hz became the smallest', async () => {
+    vi.resetModules();
+    const { LIVE, lookOf } = await import('./look');
+    const { describe: words } = await import('./ui/words');
+    const then = { ...LIVE, SCORE_POINTS: { ...LIVE.SCORE_POINTS, resonance: [[955, 0], [1280, 100]] } };
+    const { look, earlier } = lookOf(then);
+    expect(earlier).toBe(true);
+    expect(words('resonance', 1140, true, look)).toEqual(['1140 Hz', 'medium']);
+    expect(words('resonance', 1140, true)).toEqual(['1140 Hz', 'small']);
+  });
+
   it('is called earlier when size was read with the room in it', async () => {
     const then = await app(TODAY);
     expect(then.lookOf({ ...TODAY, SIZE_ABOVE_ROOM_DB: undefined }).earlier).toBe(true);

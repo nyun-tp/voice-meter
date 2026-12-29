@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { Meter } from './meter';
 import type { Frame } from './types';
 
-// Scores: pitch 85/160/235 Hz = 0/50/100, resonance 955/1117.5/1280 = 0/50/100,
+// Scores: pitch 85/160/235 Hz = 0/50/100, resonance 955/1092.5/1230 = 0/50/100,
 // intonation 1/6/13 = 0/60/100, weight 2/7/18 = 0/50/100. Intonation is scored for its chart but has no share of the meter.
 const voiced = (values: Partial<Frame> = {}): Frame => ({
   t: 0,
   voiced: true,
   pitch: 160,
-  resonance: 1117.5,
+  resonance: 1092.5,
   intonation: 8.5,
   weight: 7,
   ...values,

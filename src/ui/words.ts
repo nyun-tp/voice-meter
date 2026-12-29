@@ -18,9 +18,9 @@ export function describe(measure: Measure, value: number, small: boolean, look: 
     const hz = Math.round(value);
     return [`${hz} Hz`, `${subRange(hz, look)} range`];
   }
-  const zone = zoneOf(score(measure, value, look), look);
-  const word = zone === 'androgynous' ? 'medium' : ENDS[measure][zone === 'feminine' ? 0 : 1].toLowerCase();
   const n = Math.round(value);
+  const zone = zoneOf(score(measure, n, look), look); // of the number shown, so the two agree
+  const word = zone === 'androgynous' ? 'medium' : ENDS[measure][zone === 'feminine' ? 0 : 1].toLowerCase();
   if (measure === 'resonance') return [`${n} Hz${small ? '' : ' spacing'}`, word];
   if (measure === 'intonation') return [`${n} semitone${n === 1 ? '' : 's'}`, word];
   return [`${n} dB`, word];

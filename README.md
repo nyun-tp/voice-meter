@@ -31,7 +31,7 @@ The published page and builds do none of this, and neither does `npm run phone` 
 
 ## What the readings are
 
-Size is measured from resonance, the spacing of the voice's formants: wider spacing reads as a smaller size, narrower as a larger one.
+Size is measured from resonance, the spacing of the voice's formants: wider spacing reads as a smaller size, narrower as a larger one. The size scale runs from 955 Hz spacing at the large end to 1230 Hz at the small end; very small voices sit at the small edge, and very large ones at the large edge.
 
 The upper two formants it needs are faint in a light or quiet voice and can sink under the room's own noise, where they would give the room's size instead of yours. So size is read only while the voice stands clear of the room around both, as learned from the gaps between your words. If your voice drops under the room, the last size it could read stays on screen for about 2 more seconds of talking. After about a second and a half of voice with no size, the app says so: move closer to the mic or find a quieter room. The message stays through pauses of less than 5 seconds.
 
