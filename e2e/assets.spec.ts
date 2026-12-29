@@ -36,7 +36,7 @@ test.afterAll(async () => {
 
 test.use({ baseURL: async ({}, use) => use(url) });
 
-const held = () => (existsSync(join(root, 'assets')) ? readdirSync(join(root, 'assets')).sort() : []);
+const held = () => (existsSync(join(root, 'assets')) ? readdirSync(join(root, 'assets')).filter((f) => f !== '.gitignore').sort() : []);
 const note = () => {
   const file = held().find((f) => f.endsWith('.json'));
   return file && JSON.parse(readFileSync(join(root, 'assets', file), 'utf8')).note;

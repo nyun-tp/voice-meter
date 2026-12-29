@@ -1,5 +1,6 @@
 // The dev server's copy of each clip in assets/, run against a real server in a temporary folder.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { request as secureRequest } from 'node:https';
 import type { AddressInfo } from 'node:net';
@@ -9,10 +10,10 @@ import { fileURLToPath } from 'node:url';
 import { createServer, type InlineConfig, type ViteDevServer } from 'vite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Clip, ClipDetails } from '../clips/recording';
-import { listClips, loadWav } from '../clips/store';
+import { getClip, listClips, loadWav } from '../clips/store';
 import { catchUp, noteToAssets, removeFromAssets, saveToAssets } from './assets';
 
-vi.mock('../clips/store', () => ({ listClips: vi.fn(), loadWav: vi.fn() }));
+vi.mock('../clips/store', () => ({ getClip: vi.fn(), listClips: vi.fn(), loadWav: vi.fn() }));
 
 const CONFIG = fileURLToPath(new URL('../../vite.config.ts', import.meta.url));
 const AT = new Date(2026, 0, 2, 3, 4, 5, 6).getTime();
@@ -27,7 +28,7 @@ let address: string; // what the server listens on
 let sent: string[]; // "METHOD file" of every request the client made
 
 const assets = (...path: string[]) => join(root, 'assets', ...path);
-const held = () => (existsSync(assets()) ? readdirSync(assets()).sort() : []);
+const held = () => (existsSync(assets()) ? readdirSync(assets()).filter((f) => f !== '.gitignore').sort() : []);
 const json = (file = `${NAME}.json`) => JSON.parse(readFileSync(assets(file), 'utf8'));
 
 const details = (over: Partial<ClipDetails> = {}): ClipDetails =>
@@ -74,6 +75,7 @@ beforeEach(async () => {
   });
   vi.mocked(listClips).mockReset();
   vi.mocked(loadWav).mockReset();
+  vi.mocked(getClip).mockReset().mockImplementation(async (id) => details({ id })); // still there
 });
 
 afterEach(async () => {
@@ -115,6 +117,54 @@ describe('the dev server', () => {
     expect(readFileSync(assets(`${NAME}-2.wav`))[0]).toBe(9);
     await removeFromAssets(details());
     expect(held()).toEqual([`${NAME}-2.json`, `${NAME}-2.wav`]);
+  });
+
+  it('keeps its files out of git without the repo ignoring the folder', async () => {
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    await saveToAssets(clip());
+    expect(execFileSync('git', ['add', '-n', '-A'], { cwd: root, encoding: 'utf8' })).not.toContain('assets/');
+  });
+
+  it('leaves a .gitignore that is already in assets', async () => {
+    mkdirSync(assets());
+    writeFileSync(assets('.gitignore'), 'mine');
+    await saveToAssets(clip());
+    expect(readFileSync(assets('.gitignore'), 'utf8')).toBe('mine');
+  });
+
+  // As left by a time zone change, which changes the name the clip would get now.
+  const rename = (from: string, to: string) => {
+    for (const end of ['.json', '.wav']) renameSync(assets(from + end), assets(to + end));
+  };
+
+  it('finds a clip saved under another name, and does not copy it again', async () => {
+    await saveToAssets(clip());
+    const other = 'voice-clip-2026-01-01-220405';
+    rename(NAME, other);
+    vi.mocked(listClips).mockResolvedValue([details()]);
+    vi.mocked(getClip).mockResolvedValue(details());
+    await catchUp();
+    expect(held()).toEqual([`${other}.json`, `${other}.wav`]);
+    await noteToAssets(details({ note: 'new' }));
+    expect(json(`${other}.json`).note).toBe('new');
+    expect(held()).toHaveLength(2);
+    await removeFromAssets(details());
+    expect(held()).toEqual([]);
+  });
+
+  it('deletes the second clip of a second after the first is gone', async () => {
+    await saveToAssets(clip());
+    await saveToAssets(clip({ id: 'b', recordedAt: AT + 1 }, 9));
+    await removeFromAssets(details());
+    await removeFromAssets(details({ id: 'b', recordedAt: AT + 1 }));
+    expect(held()).toEqual([]);
+  });
+
+  it('deletes every copy of a clip', async () => {
+    await saveToAssets(clip());
+    for (const end of ['.json', '.wav']) copyFileSync(assets(NAME + end), assets(`voice-clip-2026-01-01-220405${end}`));
+    await removeFromAssets(details());
+    expect(held()).toEqual([]);
   });
 
   it('refuses other websites', async () => {

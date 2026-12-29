@@ -1,6 +1,6 @@
 // `npm run dev` only: the app's clips as files in assets/, which git ignores. These are voice recordings.
 import { randomUUID } from 'node:crypto';
-import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join, resolve } from 'node:path';
 import type { Plugin } from 'vite';
@@ -20,14 +20,22 @@ function recordedAt(json: string | Buffer): unknown {
   }
 }
 
-/** The path, less its extension, that holds the clip recorded at `at`, or else the first free one. */
-function slot(folder: string, name: string, at: string): { path: string; held: boolean } {
-  // Names go by the second, so a second clip in that second gets -2. The .json says whose a pair is.
+/** The paths, less their extension, of the clip recorded at `at`, whatever their names. */
+function find(folder: string, at: string): string[] {
+  return readdirSync(folder)
+    .filter((file) => file.startsWith('voice-clip-') && file.endsWith('.json') && isFile(join(folder, file)))
+    .filter((file) => {
+      const text = readFileSync(join(folder, file), 'utf8');
+      return text.includes(at) && recordedAt(text) === at; // parsing every clip's readings each time is slow
+    })
+    .map((file) => join(folder, file.slice(0, -'.json'.length)));
+}
+
+/** The first path for `name` with neither file. Names go by the second, so a second clip in that second gets -2. */
+function free(folder: string, name: string): string {
   for (let n = 1; ; n++) {
     const path = join(folder, n === 1 ? name : `${name}-${n}`);
-    if (isFile(`${path}.json`) && recordedAt(readFileSync(`${path}.json`)) === at) return { path, held: true };
-    const taken = ['.json', '.wav'].some((end) => lstatSync(path + end, { throwIfNoEntry: false }));
-    if (!taken) return { path, held: false };
+    if (!['.json', '.wav'].some((end) => lstatSync(path + end, { throwIfNoEntry: false }))) return path;
   }
 }
 
@@ -63,11 +71,16 @@ async function handle(root: string, scheme: string, request: IncomingMessage, re
   const folder = resolve(root, 'assets');
   mkdirSync(folder, { recursive: true });
   if (!lstatSync(folder).isDirectory()) return 500; // a symlink could lead anywhere
-  const { path, held } = slot(folder, name, at);
+  // Its own ignore file keeps the recordings out of git on a branch whose .gitignore lacks /assets/.
+  const ignore = join(folder, '.gitignore');
+  if (!lstatSync(ignore, { throwIfNoEntry: false })) writeFileSync(ignore, '*\n', { flag: 'wx' });
+  const found = find(folder, at);
+  const held = found.length > 0;
+  const path = found[0] ?? free(folder, name);
   if (method === 'POST') return held && isFile(`${path}.wav`) ? 204 : 200; // 200: not all there; a 404 would fill the console
   if (method === 'DELETE') {
     // The .json last: while it is there, a half-done delete can be tried again.
-    if (held) for (const each of ['.wav', '.json']) rmSync(path + each, { force: true });
+    for (const clip of found) for (const each of ['.wav', '.json']) rmSync(clip + each, { force: true });
     return 204;
   }
   if (method !== 'PUT') return 405;
