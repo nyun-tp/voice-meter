@@ -12,11 +12,11 @@ export default function setup(): void {
     const say = (seconds: number, more = {}) =>
       synthVoice({ ...source, ...more, formants: tube(spacing), seconds, sampleRate, glideSemitones: 2 });
     let voice = say(6);
-    if (name === 'fading') {
+    if (name === 'fading' || name === 'buried') {
       // 1 s of the room alone, so that the app can learn it.
       voice = roomNoise({ peaks: [600, 1700, 2800, 4000], seconds: 17, sampleRate, rms: 0.003 });
       const quiet = say(12, { tiltDbPerOctave: -18 }).map((v) => v * 0.1);
-      [...say(4), ...quiet].forEach((v, i) => (voice[sampleRate + i] += v));
+      [...(name === 'fading' ? say(4) : []), ...quiet].forEach((v, i) => (voice[sampleRate + i] += v));
     }
     writeWav(path, voice, sampleRate);
   }

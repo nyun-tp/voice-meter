@@ -25,12 +25,12 @@ export const SIZE_ROOM_PERCENTILE = 0.3; // the room's level: low enough that br
 export const SIZE_ROOM_WINDOWS = 60; // latest windows without voice that the room is learned from, so it can change
 export const SIZE_ROOM_MIN_WINDOWS = 8; // until this many are heard every window counts, as too little is known
 export const SIZE_READINGS = 40; // size is the median of this many of the latest readings, to follow a change
-export const SIZE_REACH_S = 4; // of voice they may come from: further than weight, as fewer windows have a size
+export const SIZE_REACH_S = 1.5; // of voice they may come from: any longer and an old size stays on after the voice has changed
 export const SIZE_MIN_READINGS = 8; // fewer is no size: few windows from a marginal voice scatter widely
-export const SIZE_HOLD_S = 1; // of voice a shown size outlives that minimum, or a voice at the gate's edge blinks
+export const SIZE_KEEP_READINGS = 2; // but a shown size stays with this few, or a voice at the gate's edge blinks
 // The screen says size cannot be read after this much voice without it,
-export const SIZE_LOST_S = 3;
-export const SIZE_LOST_PAUSE_S = 1.5; // and stops saying so in a silence this long; shorter pauses must not blink it
+export const SIZE_LOST_S = 1.5;
+export const SIZE_LOST_PAUSE_S = 5; // and stops saying so in a silence this long; shorter pauses must not blink it
 
 // Pitch and the speech gate.
 export const PITCH_WINDOW_S = 0.03;

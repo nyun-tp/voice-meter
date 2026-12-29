@@ -298,22 +298,23 @@ describe('size in a room', () => {
     within(frames.filter((f) => f.voiced).at(-1)!.resonance!, 1400, 0.05);
   });
 
-  it('says size is lost after about 3 s of voice without it, not in silence, and no longer once it is back', () => {
-    const frames = inRoom(quiet(5), hush(1), quiet(1), hush(3), loud(2));
+  it('says size is lost after about 1.5 s of voice without it, not in silence, and no longer once it is back', () => {
+    const frames = inRoom(quiet(5), hush(1), quiet(1), hush(6), loud(2));
     const at = (t: number): boolean => sizeLost(upTo(frames, t));
-    expect(at(3.5)).toBe(false); // 2.5 s of voice
-    expect(at(4.5)).toBe(true);
+    expect(at(2.3)).toBe(false); // 1.3 s of voice
+    expect(at(2.8)).toBe(true);
     expect(at(6.9)).toBe(true); // a short pause does not blink it
     expect(at(8)).toBe(true);
-    expect(at(10.5)).toBe(false); // silence
-    expect(at(13)).toBe(false); // size is back
+    expect(at(10.5)).toBe(true); // 2.5 s of silence
+    expect(at(13.5)).toBe(false); // over 5 s of it
+    expect(at(16)).toBe(false); // size is back
   });
 
-  it('keeps a shown size about 1 s past the last 8 readings, so the gate edge does not blink it', () => {
+  it('keeps a shown size down to 2 readings, so the gate edge does not blink it', () => {
     const last = inRoom(loud(3), quiet(10)).filter((f) => f.resonance !== null).at(-1)!;
-    // Quiet from 4 s. The 8th latest reading leaves the 4 s reach at 7.8 s.
-    expect(last.t).toBeGreaterThan(8.5);
-    expect(last.t).toBeLessThan(9.2);
+    // Quiet from 4 s. The 2nd latest reading leaves the 1.5 s reach at about 5.45 s; with 8 to stay it would be 5.2 s.
+    expect(last.t).toBeGreaterThan(5.2);
+    expect(last.t).toBeLessThan(5.7);
   });
 
   it('says so too when the voice had a size before it went quiet', () => {
@@ -322,8 +323,42 @@ describe('size in a room', () => {
     expect(sizeLost(frames)).toBe(true);
   });
 
+  // `parts` from the start of the signal, over a room whose level is `rms(t)`.
+  const over = (rms: (t: number) => number, more: (t: number) => number, ...parts: Float32Array[]): Frame[] => {
+    const out = join(...parts);
+    const peaks = [600, 1700, 2800, 4000];
+    const room = roomNoise({ peaks, seconds: out.length / RATE, sampleRate: RATE, rms: 1 });
+    return analyze(out.map((v, i) => v + room[i] * rms(i / RATE) + more(i / RATE)), RATE);
+  };
+  const soft = (seconds: number): Float32Array => loud(seconds).map((v) => v * 0.2);
+  const sizes = (frames: Frame[], from = 0): number[] => frames.flatMap((f) => (f.t > from ? (f.resonance ?? []) : []));
+
+  it('hears the room come down again when a fan stops', () => {
+    const fan = (t: number): number => (t < 6 ? 0.03 : 0.0003);
+    // Under the fan the voice has no size.
+    expect(sizes(over(() => 0.03, () => 0, hush(1), soft(3)))).toEqual([]);
+    const after = sizes(over(fan, () => 0, hush(8), soft(3)));
+    expect(after.length).toBeGreaterThan(50);
+    within(after.at(-1)!, 1400, 0.05);
+  });
+
+  it.each([2600, 4000])('gives no size when only the band around %i Hz is under the room', (hz) => {
+    const whine = (t: number): number => 0.03 * Math.sin(2 * Math.PI * hz * t);
+    const frames = over(() => 0.0003, whine, hush(2), soft(3));
+    expect(frames.filter((f) => f.voiced).length).toBeGreaterThan(100);
+    expect(sizes(frames)).toEqual([]);
+  });
+
+  it('does not learn digital zeros as the room', () => {
+    // Noise suppression or a muted mic gives exact zeros, long enough here to fill all the room's windows.
+    const on = (t: number): number => (t > 1 && t < 4 ? 0 : 0.003);
+    const frames = over(on, () => 0, hush(4), quiet(4));
+    expect(frames.filter((f) => f.voiced).length).toBeGreaterThan(100);
+    for (const size of sizes(frames)) within(size, 1400, 0.1);
+  });
+
   it('keeps the map\'s heart through a short loss, and the meter from jumping as size comes and goes', () => {
-    const turn = join(loud(3), quiet(2), loud(2), quiet(9));
+    const turn = join(loud(3), quiet(1), loud(3), quiet(9));
     const frames = inRoom(turn, turn);
     const meter = new Meter();
     let last: number | null = null;

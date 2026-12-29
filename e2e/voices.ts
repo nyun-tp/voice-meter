@@ -8,6 +8,8 @@ export const VOICES = {
   largeLight: { f0: 110, spacing: 950, h1Db: 18 },
   // Clear for 4 s, then 12 s with F3 and F4 under a room's noise: setup.ts builds it.
   fading: { f0: 200, spacing: 1400 },
+  // Under that noise from the start, so that size is never read.
+  buried: { f0: 200, spacing: 1400 },
 };
 
 export const wavPath = (voice: keyof typeof VOICES): string =>

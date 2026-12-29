@@ -8,7 +8,7 @@ import {
   RESONANCE_MIN_SAMPLE_RATE,
   RESONANCE_WINDOW_S,
   SIZE_ABOVE_ROOM_DB,
-  SIZE_HOLD_S,
+  SIZE_KEEP_READINGS,
   SIZE_MIN_READINGS,
   SIZE_REACH_S,
   SIZE_READINGS,
@@ -25,7 +25,6 @@ import { h1h2 } from './weight';
 const MEDIAN_FRAMES = Math.round(MEDIAN_WINDOW_S / PITCH_STEP_S);
 const FORGET_FRAMES = Math.round(MEDIAN_FORGET_AFTER_S / PITCH_STEP_S);
 const REACH_FRAMES = Math.round(SIZE_REACH_S / PITCH_STEP_S);
-const HOLD_FRAMES = Math.round(SIZE_HOLD_S / PITCH_STEP_S);
 const INTONATION_FRAMES = Math.round(INTONATION_WINDOW_S / PITCH_STEP_S);
 
 // What one window says, before clean-up has seen the next one.
@@ -57,15 +56,14 @@ export class Analyzer {
   private windows = 0; // windows read so far
   private previous: number | null = null; // raw pitch of the frame before `pending`
   private pending: Raw | undefined;
-  // The latest voiced frames, SIZE_REACH_S of voice at most; only a long silence empties it.
+  // The latest voiced frames, MEDIAN_WINDOW_S of voice at most; only a long silence empties it.
   private readonly recent: Voiced[] = [];
   // Levels around F3 and F4 in the latest windows without voice: the room.
   private readonly room: number[][] = [];
   // Readings each median needs before it is shown, and whether it has ever been shown.
   private readonly needed = { resonance: MEDIAN_MIN_VALUES, weight: MEDIAN_MIN_VALUES };
   private readonly shown = { resonance: false, weight: false };
-  // The last size enough readings stood behind, and the voiced frames it may still be shown for without them.
-  private held = { size: 0, frames: 0 };
+  private hasSize = false; // the frame before had one
   // Cleaned voiced frames of the last INTONATION_WINDOW_S.
   private readonly history: Voiced[] = [];
 
@@ -133,7 +131,7 @@ export class Analyzer {
 
   private forget(): void {
     this.recent.length = 0;
-    this.held.frames = 0;
+    this.hasSize = false;
     // A first reading is never made to wait longer.
     for (const measure of ['resonance', 'weight'] as const) {
       if (this.shown[measure]) this.needed[measure] = MEDIAN_MIN_VALUES_AFTER_FORGET;
@@ -148,8 +146,8 @@ export class Analyzer {
       measure === 'weight'
         ? median(this.recent.slice(-MEDIAN_FRAMES).map((v) => v.weight), needed)
         : median(
-            this.recent.map((v) => v.resonance).filter((v) => v !== null).slice(-SIZE_READINGS),
-            Math.max(needed, SIZE_MIN_READINGS),
+            this.recent.slice(-REACH_FRAMES).map((v) => v.resonance).filter((v) => v !== null).slice(-SIZE_READINGS),
+            this.hasSize ? SIZE_KEEP_READINGS : Math.max(needed, SIZE_MIN_READINGS),
           );
     if (value !== null) {
       this.needed[measure] = MEDIAN_MIN_VALUES;
@@ -160,8 +158,7 @@ export class Analyzer {
 
   private size(): number | null {
     const size = this.smoothed('resonance');
-    if (size !== null) this.held = { size, frames: HOLD_FRAMES };
-    else if (this.held.frames-- > 0) return this.held.size;
+    this.hasSize = size !== null;
     return size;
   }
 
@@ -175,7 +172,7 @@ export class Analyzer {
     const voiced = { ...raw, pitch, index };
     if (recent.length && index - recent[recent.length - 1].index > FORGET_FRAMES) this.forget();
     recent.push(voiced);
-    if (recent.length > REACH_FRAMES) recent.shift();
+    if (recent.length > MEDIAN_FRAMES) recent.shift();
     history.push(voiced);
     while (history[0].index <= index - INTONATION_FRAMES) history.shift();
     return {

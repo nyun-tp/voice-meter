@@ -700,3 +700,18 @@ test('a voice that fades under the room is told size cannot be read, beside the 
     await browser.close();
   }
 });
+
+test('a voice under the room from the start is told so where the zone word would be', async ({ baseURL, errors }) => {
+  const browser = await chromium.launch({ args: fakeMic('buried') });
+  try {
+    const page = await browser.newPage({ baseURL });
+    watch(page, errors);
+    await listen(page);
+    await expect(word(page)).toHaveText('Too quiet to read size. Move closer to the mic or find a quieter room.', {
+      timeout: 10_000,
+    });
+    await expect(meter(page).getByRole('status')).toHaveText('');
+  } finally {
+    await browser.close();
+  }
+});
