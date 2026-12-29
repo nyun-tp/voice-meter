@@ -160,7 +160,9 @@ function FullnessMap({ frames, look, ...canvas }: Drawing) {
   return (
     <section className="panel map" aria-labelledby={id}>
       <div className="title">
-        <h2 id={id}>Fullness</h2>
+        <h2 id={id}>
+          Fullness <span className="tag">estimate</span>
+        </h2>
         <p>{text}</p>
       </div>
       <div className="plot">

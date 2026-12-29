@@ -83,7 +83,7 @@ const pastDoubleTap = (page: Page) => page.waitForTimeout(PRESS_DEBOUNCE_MS + 50
 const pictures = (page: Page) =>
   page.locator('canvas').evaluateAll((all) => all.map((c) => (c as HTMLCanvasElement).toDataURL()));
 
-const map = (page: Page) => page.getByRole('region', { name: 'Fullness', exact: true });
+const map = (page: Page) => page.getByRole('region', { name: 'Fullness estimate', exact: true });
 const REGION = /(Full|Overfull|Underfull)-(fem|andro|masc)/;
 
 test('with nothing saved the Fullness view is shown, first in the switch', async ({ page }) => {
@@ -93,7 +93,7 @@ test('with nothing saved the Fullness view is shown, first in the switch', async
   await expect(map(page)).toContainText('no reading');
   await expect(map(page)).toContainText('After the Fullness Chart by Clover Grigsby and Zheanna Erose');
   await expect(page.getByRole('img', { name: 'Fullness map: no reading' })).toBeVisible();
-  await expect(page.getByRole('main').getByRole('heading')).toHaveText(['Fullness', 'Pitch', 'Intonation']);
+  await expect(page.getByRole('main').getByRole('heading')).toHaveText(['Fullness estimate', 'Pitch', 'Intonation']);
 });
 
 test('the Fullness view says the region, and keeps it after Stop', async ({ page }) => {

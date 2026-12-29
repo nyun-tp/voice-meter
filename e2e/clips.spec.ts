@@ -895,7 +895,7 @@ test('a clip replays in the Fullness view, placed by its own scales', async ({ p
   await expect(button(page, 'Play')).toBeVisible({ timeout: 8000 });
   // By the live scales the same clip would be Overfull-masc.
   await expect(page.getByRole('img', { name: /^Fullness map:/ })).toHaveAccessibleName('Fullness map: Full-masc');
-  await expect(page.getByRole('region', { name: 'Fullness' })).toContainText('Full-masc');
+  await expect(page.getByRole('region', { name: 'Fullness estimate' })).toContainText('Full-masc');
 });
 
 // Recorded by the build of commit 673d100, whose weight was a band balance: lower was lighter.
