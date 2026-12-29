@@ -59,9 +59,13 @@ test('a clip is saved, follows its note, comes back if missing, and is deleted w
   await expect.poll(note).toBe('kept');
 
   rmSync(join(root, 'assets'), { recursive: true });
+  const asked: string[] = [];
+  page.on('request', (request) => void (request.url().includes('__assets') && asked.push(request.method())));
   await page.reload();
   await expect.poll(held).toHaveLength(2);
   await expect.poll(note).toBe('kept');
+  await page.waitForTimeout(500);
+  expect(asked.filter((method) => method === 'POST')).toHaveLength(1); // caught up once, though StrictMode runs it twice
 
   page.on('dialog', (asked) => void asked.accept());
   await page.getByRole('button', { name: 'Clips (1)' }).click();

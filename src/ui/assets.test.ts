@@ -234,10 +234,11 @@ describe('the dev server', () => {
     }
   });
 
-  it('saves on load what is missing, one at a time, and nothing twice', async () => {
+  it('saves on load what is missing, one at a time, and no sound twice', async () => {
     const old = details({ id: 'old', recordedAt: AT - 60_000 });
     await saveToAssets(clip());
     vi.mocked(listClips).mockResolvedValue([details(), old]);
+    vi.mocked(getClip).mockImplementation(async (id) => (id === 'old' ? old : details()));
     let loading = 0;
     let most = 0;
     vi.mocked(loadWav).mockImplementation(async () => {
@@ -246,10 +247,11 @@ describe('the dev server', () => {
       loading--;
       return new ArrayBuffer(4);
     });
+    const sounds = () => sent.filter((s) => s.startsWith('PUT') && s.endsWith('.wav'));
     sent = [];
     await catchUp();
     expect(vi.mocked(loadWav).mock.calls).toEqual([['old']]);
-    expect(sent.filter((s) => s.startsWith('PUT'))).toHaveLength(2);
+    expect(sounds()).toHaveLength(1);
     expect(held()).toHaveLength(4);
     rmSync(assets(`${NAME}.wav`));
     await catchUp();
@@ -257,11 +259,65 @@ describe('the dev server', () => {
     expect(most).toBe(1);
     sent = [];
     await catchUp();
-    expect(sent.filter((s) => s.startsWith('PUT'))).toEqual([]);
+    expect(sounds()).toEqual([]);
+    expect(vi.mocked(loadWav)).toHaveBeenCalledTimes(2);
+  });
+
+  it('writes on load a note changed while the server was stopped', async () => {
+    await saveToAssets(clip());
+    vi.mocked(listClips).mockResolvedValue([details({ note: 'later' })]);
+    vi.mocked(getClip).mockResolvedValue(details({ note: 'later' }));
+    await catchUp();
+    expect(json().note).toBe('later');
+    expect(loadWav).not.toHaveBeenCalled();
+  });
+
+  it('reads the list once, then each clip by its id', async () => {
+    const two = [details(), details({ id: 'b', recordedAt: AT + 1 })];
+    vi.mocked(listClips).mockResolvedValue(two);
+    vi.mocked(getClip).mockImplementation(async (id) => two.find((c) => c.id === id));
+    vi.mocked(loadWav).mockResolvedValue(new ArrayBuffer(4));
+    await catchUp();
+    expect(listClips).toHaveBeenCalledTimes(1);
+    expect(held()).toHaveLength(4);
+  });
+
+  // Another tab deletes the clip, and its DELETE arrives before the files are all written.
+  it.each<[string, () => Promise<void>, boolean]>([
+    ['catch-up', catchUp, false],
+    ['catch-up of a saved clip', catchUp, true],
+    ['a recording', () => saveToAssets(clip()), false],
+    ['a note', () => noteToAssets(details({ note: 'new' })), true],
+  ])('leaves no files of a clip deleted during %s', async (_, work, saved) => {
+    if (saved) await saveToAssets(clip());
+    vi.mocked(listClips).mockResolvedValue([details()]);
+    vi.mocked(loadWav).mockResolvedValue(new ArrayBuffer(4));
+    let gone = false;
+    vi.mocked(getClip).mockImplementation(async () => (gone ? undefined : details()));
+    const send = fetch;
+    vi.stubGlobal('fetch', (path: string, init: RequestInit) => {
+      if (init.method === 'PUT') gone = true; // after the check, before the write
+      return send(path, init);
+    });
+    await work();
+    expect(sent.some((s) => s.startsWith('PUT'))).toBe(true);
+    expect(held()).toEqual([]);
+  });
+
+  it('says nothing went wrong when the delete lands between the two files', async () => {
+    vi.mocked(getClip).mockResolvedValue(undefined);
+    const send = fetch;
+    vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
+      if (path.endsWith('.wav')) rmSync(assets(`${NAME}.json`)); // the other tab's DELETE
+      return send(path, init);
+    });
+    await saveToAssets(clip());
+    expect(held()).toEqual([]);
   });
 
   it('does not bring back a clip deleted while catching up', async () => {
-    vi.mocked(listClips).mockResolvedValueOnce([details()]).mockResolvedValue([]); // gone by its turn
+    vi.mocked(listClips).mockResolvedValue([details()]);
+    vi.mocked(getClip).mockResolvedValue(undefined); // gone by its turn
     await catchUp();
     expect(held()).toEqual([]);
   });

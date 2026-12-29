@@ -56,6 +56,9 @@ export async function listClips(): Promise<ClipDetails[]> {
   return all.sort((a, b) => b.recordedAt - a.recordedAt);
 }
 
+export const getClip = (id: string): Promise<ClipDetails | undefined> =>
+  transact(['details'], 'readonly', (tx) => tx.objectStore('details').get(id));
+
 export const saveClip = ({ details, wav }: Clip): Promise<void> =>
   transact(STORES, 'readwrite', (tx) => {
     tx.objectStore('details').put(details);

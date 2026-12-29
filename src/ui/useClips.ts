@@ -14,6 +14,7 @@ export function useClips() {
   const [clips, setClips] = useState<ClipDetails[]>([]);
   const [notice, setNotice] = useState('');
   const persisted = useRef(false);
+  const caughtUp = useRef(false); // StrictMode runs the effect twice
 
   /** Reads the list again: another tab may have changed it. */
   const refresh = (): Promise<void> => listClips().then(setClips, () => setNotice(NOT_READ));
@@ -24,7 +25,9 @@ export function useClips() {
 
   useEffect(() => void refresh(), []);
   useEffect(() => {
-    if (import.meta.env.DEV) copy(catchUp());
+    if (!import.meta.env.DEV || caughtUp.current) return;
+    caughtUp.current = true;
+    copy(catchUp());
   }, []);
 
   /** Takes a finished recording: `build` gives a clip, or null when too short. */
