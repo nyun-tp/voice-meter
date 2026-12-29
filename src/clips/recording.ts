@@ -1,9 +1,10 @@
 // What Record keeps: the sound, and the readings that were on screen with it. No DOM.
+import { pitchSwing } from '../analysis/intonation';
 import * as config from '../config';
 import { zoneOf } from '../scoring';
 import type { Frame, Measure, MeterReading, Zone } from '../types';
 
-const ABOUT = "Values in a clip's first seconds also use speech from before Record was tapped, as the screen did.";
+const ABOUT = "Values in a clip's first seconds also use speech from before Record was tapped, as the screen did. The intonation average uses only the clip's own speech.";
 
 export interface Rates {
   sampleRate: number; // of the sound and of frame times
@@ -118,7 +119,7 @@ export class Recording {
       averages: {
         pitch: average('pitch'),
         resonance: average('resonance'),
-        intonation: average('intonation'),
+        intonation: pitchSwing(voiced.map((f) => f.pitch!)), // a frame's own swing reaches back before Record
         weight: average('weight'),
       },
       about: ABOUT,

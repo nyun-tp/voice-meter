@@ -3,7 +3,7 @@ import { Meter } from './meter';
 import type { Frame } from './types';
 
 // Scores: pitch 85/160/235 Hz = 0/50/100, resonance 955/1117.5/1280 = 0/50/100,
-// intonation 4/13 = 0/100, weight -3/9 = 0/100. Intonation is scored for its chart but has no share of the meter.
+// intonation 1/6/13 = 0/60/100, weight -3/3/18 = 0/50/100. Intonation is scored for its chart but has no share of the meter.
 const voiced = (values: Partial<Frame> = {}): Frame => ({
   t: 0,
   voiced: true,
@@ -54,14 +54,14 @@ describe('Meter', () => {
   it.each([
     ['pitch', { pitch: 235 }, 45],
     ['resonance', { resonance: 1280 }, 45],
-    ['weight', { weight: 9 }, 10],
+    ['weight', { weight: 18 }, 10],
   ])('gives %s its own share', (_measure, values, expected) => {
-    const low = { pitch: 85, resonance: 955, intonation: 4, weight: -3 };
+    const low = { pitch: 85, resonance: 955, intonation: 1, weight: -3 };
     expect(feed(new Meter(), 40, voiced({ ...low, ...values })).read().position).toBe(expected);
   });
 
   it('does not move when only intonation changes, and gives it no marker', () => {
-    const readings = [4, 13, null].map((intonation) => feed(new Meter(), 40, voiced({ intonation })).read());
+    const readings = [1, 13, null].map((intonation) => feed(new Meter(), 40, voiced({ intonation })).read());
     expect(readings[1]).toEqual(readings[0]);
     expect(readings[2]).toEqual(readings[0]);
     expect(Object.keys(readings[0].markers)).toEqual(['pitch', 'resonance', 'weight']);
@@ -97,7 +97,7 @@ describe('Meter', () => {
   });
 
   it('averages pitch, resonance and weight over the last 120 voiced frames', () => {
-    const meter = feed(new Meter(), 60, voiced({ pitch: 235, resonance: 1280, weight: 9 }));
+    const meter = feed(new Meter(), 60, voiced({ pitch: 235, resonance: 1280, weight: 18 }));
     feed(meter, 60, voiced({ pitch: 85, resonance: 955, weight: -3 }));
     feed(meter, 30, unvoiced);
     feed(meter, 1, voiced({ pitch: 85, resonance: 955, weight: -3 }));

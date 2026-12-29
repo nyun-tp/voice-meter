@@ -116,6 +116,21 @@ describe('Recording', () => {
     expect(details.zone).toBe('masculine'); // 25; the held 90 does not count
   });
 
+  it('saves the swing of its own pitches, not of the live reading that reaches back before Record', () => {
+    const recording = new Recording(RATES, 2 * RATE);
+    recording.add(new Float32Array(2 * RATE));
+    for (let i = 0; i < 40; i++) recording.push(voiced(1 + i * 0.025, { pitch: i % 2 ? 100 : 300 }), WAITING);
+    for (let i = 0; i < 40; i++) recording.push(voiced(2 + i * 0.025, { intonation: 19 }), WAITING);
+    expect(recording.finish()!.details.averages.intonation).toBe(0);
+  });
+
+  it('saves no intonation from fewer voiced frames than a swing needs', () => {
+    const recording = new Recording(RATES, 0);
+    recording.add(new Float32Array(RATE));
+    for (let i = 0; i < 39; i++) recording.push(voiced(i * 0.025, { intonation: 19 }), WAITING);
+    expect(recording.finish()!.details.averages.intonation).toBeNull();
+  });
+
   it('has no zone without a live reading', () => {
     const recording = new Recording(RATES, 0);
     recording.add(new Float32Array(RATE));

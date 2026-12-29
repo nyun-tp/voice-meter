@@ -106,8 +106,8 @@ describe('chartY', () => {
   // The score 0 and score 100 values sit 15% of their distance inside the ends.
   it.each([
     ['resonance', 955, 1280],
-    ['intonation', 4, 13],
-    ['weight', -3, 9],
+    ['intonation', 1, 13],
+    ['weight', -3, 18],
   ] as const)('runs %s linearly, feminine end up, with a margin', (measure, masculine, feminine) => {
     const margin = (feminine - masculine) * 0.15;
     expect([score(measure, masculine), score(measure, feminine)]).toEqual([0, 100]);

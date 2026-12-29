@@ -126,6 +126,14 @@ describe('a clip recorded with other scales', () => {
     expect(then.lookOf({ ...TODAY, CHART_MARGIN: 0.2 }).earlier).toBe(true);
   });
 
+  it('is called earlier when made with the previous intonation and weight points', async () => {
+    vi.resetModules();
+    const { LIVE, lookOf } = await import('./look');
+    const previous = { ...LIVE.SCORE_POINTS, intonation: [[4, 0], [13, 100]], weight: [[-3, 0], [9, 100]] };
+    const then = { ...LIVE, SCORE_POINTS: previous };
+    expect(lookOf(then)).toEqual({ look: then, earlier: true });
+  });
+
   it('is called earlier when the meter was blended differently, or does not say how', async () => {
     const later = await app(LATER);
     expect(later.lookOf(LATER).earlier).toBe(false);

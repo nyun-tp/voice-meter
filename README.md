@@ -27,7 +27,7 @@ The readings are estimates of how a voice sounds at this moment, from a few meas
 - Vocal weight depends on the microphone, the room and how you speak. It is labelled an estimate and counts for little on the meter.
 - Vocal weight is read from the two lowest harmonics of your voice. A microphone or room that cuts bass, or a very different pitch, can shift it. Raising your pitch by a few semitones makes it read lighter even if nothing else changed.
 - Vocal weight often has no reading on vowels like "ee" and "oo" at higher pitches. That is on purpose: it would be wrong there.
-- Intonation looks back over the last 10 seconds.
+- Intonation looks back over the last 10 seconds. The figure saved with a clip uses the clip's own speech alone, all of it, so it can differ from what the chart shows.
 - Resonance and vocal weight are averaged over about 2 seconds of voice, so they take a few seconds to follow a change. Pauses are not counted, so right after a short one they still show the voice from before it. After a silence of more than 5 seconds they start over on the charts, but the meter still mixes in the earlier voice for about 5 seconds.
 - Resonance follows a darker voice less than a brighter one, and a low voice may hardly read darker when you darken it.
 - Very low, creaky voice under 65 Hz is not charted.
