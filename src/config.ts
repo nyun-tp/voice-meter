@@ -82,12 +82,13 @@ export const ANDROGYNOUS_SCORES = [40, 60];
 // Lowest pitch in Hz of each sub-range above bass.
 export const SUB_RANGE_FROM_HZ = { baritone: 100, tenor: 125, alto: 160, soprano: 210 };
 
-// The meter: each measure's share of the blend. A missing measure's share goes to the others.
+// The meter: each measure's share of the blend. A missing weight's share goes to the other two;
+// a frame without size is left out altogether.
 // Intonation is charted but not blended: in our tests it did not tell voices labelled female from voices labelled male.
 export const METER_SHARES = { pitch: 45, resonance: 45, weight: 10 };
-export const METER_FRAMES = 120; // voiced frames averaged
+export const METER_FRAMES = 120; // voiced frames with a size, averaged
 export const METER_MIN_FRAMES = 40; // with pitch and resonance, before the first reading
-export const HOLD_AFTER_S = 0.3; // of silence: the meter holds, and the charts' smoothed lines break
+export const HOLD_AFTER_S = 0.3; // of silence the charts' smoothed lines break; of silence or voice without size the meter holds
 
 // How strongly things are drawn, from 0 to 1.
 export const BAND_ALPHA = 0.38; // zone bands behind the charts

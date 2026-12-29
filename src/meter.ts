@@ -19,23 +19,25 @@ function mean(values: (number | null)[]): number | null {
 
 /** Blends the measures of recent speech into one masculine-to-feminine reading. */
 export class Meter {
-  private readonly frames: Scores[] = []; // the latest voiced frames
-  private silent = 0; // unvoiced frames since the last voiced one
+  private readonly frames: Scores[] = []; // the latest voiced frames with a size
+  private unread = 0; // frames since the last one with a size: silence, or voice whose size cannot be read
   private ready = false;
 
   push(frame: Frame): void {
-    if (!frame.voiced) {
-      this.silent++;
+    const resonance = scored('resonance', frame.resonance); // never set on an unvoiced frame
+    // Voice without a size is left out like silence: blending the other two alone would move the meter on its own.
+    if (resonance === null) {
+      this.unread++;
       return;
     }
-    this.silent = 0;
+    this.unread = 0;
     this.frames.push({
       pitch: scored('pitch', frame.pitch),
-      resonance: scored('resonance', frame.resonance),
+      resonance,
       weight: scored('weight', frame.weight),
     });
     if (this.frames.length > METER_FRAMES) this.frames.shift();
-    this.ready ||= this.frames.filter((f) => f.pitch !== null && f.resonance !== null).length >= METER_MIN_FRAMES;
+    this.ready ||= this.frames.filter((f) => f.pitch !== null).length >= METER_MIN_FRAMES;
   }
 
   read(): MeterReading {
@@ -55,7 +57,7 @@ export class Meter {
     }
     const position = shares ? sum / shares : null;
     return {
-      status: this.silent < HOLD_FRAMES ? 'live' : 'held',
+      status: this.unread < HOLD_FRAMES ? 'live' : 'held',
       position,
       zone: position === null ? null : zoneOf(position),
       markers,
@@ -64,7 +66,7 @@ export class Meter {
 
   reset(): void {
     this.frames.length = 0;
-    this.silent = 0;
+    this.unread = 0;
     this.ready = false;
   }
 }

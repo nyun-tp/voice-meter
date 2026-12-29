@@ -35,7 +35,7 @@ Size is measured from resonance, the spacing of the voice's formants: wider spac
 
 The upper two formants it needs are faint in a light or quiet voice and can sink under the room's own noise, where they would give the room's size instead of yours. So size is read only while the voice stands clear of the room around both, as learned from the gaps between your words. If your voice drops under the room, the last size it could read stays on screen for about 2 more seconds of talking. After about a second and a half of voice with no size, the app says so: move closer to the mic or find a quieter room. The message stays through pauses of less than 5 seconds.
 
-The meter blends pitch (45%), size (45%) and vocal weight (10%). Intonation has its own chart but is not counted on the meter, because in our tests it did not tell voices labelled female from voices labelled male.
+The meter blends pitch (45%), size (45%) and vocal weight (10%). While size cannot be read, it fades and holds still until size is back. Intonation has its own chart but is not counted on the meter, because in our tests it did not tell voices labelled female from voices labelled male.
 
 The readings are estimates of how a voice sounds at this moment, from a few measurements. They are not a verdict on anyone's voice or gender, and not a goal to reach. Listeners weigh more than these four things.
 
@@ -45,7 +45,7 @@ The readings are estimates of how a voice sounds at this moment, from a few meas
 - Vocal weight is read from the two lowest harmonics of your voice. A microphone or room that cuts bass, or a very different pitch, can shift it. Raising your pitch by a few semitones makes it read lighter even if nothing else changed.
 - Vocal weight often has no reading on vowels like "ee" and "oo" at higher pitches. That is on purpose: it would be wrong there.
 - Intonation looks back over the last 10 seconds. The figure saved with a clip uses the clip's own speech alone, all of it, so it can differ from what the chart shows.
-- Vocal weight is averaged over about 2 seconds of voice, and size over up to its latest second of readable voice, from the last second and a half of voice, so they take a few seconds to follow a change. Pauses are not counted, so right after a short one they still show the voice from before it. After a silence of more than 5 seconds they start over on the charts, but the meter still mixes in the earlier voice for about 5 seconds.
+- Vocal weight is averaged over about 2 seconds of voice, and size over up to its latest second of readable voice, from the last second and a half of voice, so they take a few seconds to follow a change. Pauses are not counted, so right after a short one they still show the voice from before it. After a silence of more than 5 seconds they start over on the charts, but the meter still mixes in the earlier voice for about 5 seconds of talking, longer if size is often unreadable.
 - Size follows a voice made larger (darker) less than one made smaller (brighter), and a low voice may hardly read larger when you darken it.
 - Very low, creaky voice under 65 Hz is not charted.
 - With a lot of noise, or far from the mic, much of your talking may have no size. A voice with no pauses at all gives the app nothing to learn the room from, so its size is read as before.

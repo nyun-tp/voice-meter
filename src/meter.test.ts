@@ -28,17 +28,47 @@ describe('Meter', () => {
     expect(feed(meter, 1).read()).toMatchObject({ status: 'live', position: 50, zone: 'androgynous' });
   });
 
-  it('counts only frames with both toward the 40, then stays out of waiting', () => {
+  it('counts only frames with a size toward the 40, and keeps none of the others', () => {
     const meter = feed(new Meter(), 60, voiced({ pitch: 235, resonance: null, weight: null }));
     feed(meter, 39, voiced({ pitch: 85, resonance: 1280 }));
     expect(meter.read()).toEqual(waiting);
     const { markers } = feed(meter, 1, voiced({ pitch: 85, resonance: 1280 })).read();
-    expect(markers.pitch).toBeCloseTo(60); // all 100 frames
-    expect(markers.resonance).toBe(100); // the 40 that have it
-    expect(markers.weight).toBeCloseTo(50);
-    const later = feed(meter, 120, voiced({ resonance: null })).read();
-    expect(later.status).toBe('live');
-    expect(later.markers).not.toHaveProperty('resonance');
+    expect(markers).toEqual({ pitch: 0, resonance: 100, weight: 50 });
+  });
+
+  it('holds still while size cannot be read, and is held after the usual delay', () => {
+    const meter = feed(new Meter(), 40, voiced({ resonance: 955 }));
+    const live = meter.read();
+    const unread = voiced({ pitch: 235, resonance: null, weight: 18 });
+    expect(feed(meter, 11, unread).read()).toEqual(live); // 0.275 s
+    expect(feed(meter, 1, unread).read()).toEqual({ ...live, status: 'held' }); // 0.3 s
+    expect(feed(meter, 400, unread).read()).toEqual({ ...live, status: 'held' });
+  });
+
+  it('goes on from where it held when size comes back, without a jump', () => {
+    const meter = feed(new Meter(), 120, voiced({ resonance: 955 }));
+    let last = meter.read().position!;
+    feed(meter, 200, voiced({ resonance: null }));
+    for (let i = 0; i < 120; i++) {
+      const { position, status } = feed(meter, 1, voiced({ resonance: 1280 })).read();
+      expect(status).toBe('live');
+      expect(Math.abs(position! - last)).toBeLessThanOrEqual(1);
+      last = position!;
+    }
+    expect(last).toBeGreaterThan(70); // and it did move on
+  });
+
+  it('does not blink to held over one or two frames without size', () => {
+    const meter = feed(new Meter(), 40, voiced({ resonance: 955 }));
+    const live = meter.read();
+    for (const count of [1, 2]) {
+      expect(feed(meter, count, voiced({ resonance: null })).read()).toEqual(live);
+      feed(meter, 1, voiced({ resonance: 955 }));
+    }
+  });
+
+  it('gives no reading to a voice whose size was never read', () => {
+    expect(feed(new Meter(), 500, voiced({ resonance: null })).read()).toEqual(waiting);
   });
 
   it('blends pitch, resonance and weight 45/45/10', () => {

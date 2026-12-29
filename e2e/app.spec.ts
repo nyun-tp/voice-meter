@@ -696,6 +696,7 @@ test('a voice that fades under the room is told size cannot be read, beside the 
       { timeout: 15_000 },
     );
     await expect(word(page)).toHaveText('Feminine');
+    await expect(word(page)).toHaveClass(/held/); // and the meter holds still
   } finally {
     await browser.close();
   }
