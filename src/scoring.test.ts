@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { score, subRange, valueAt, zoneOf } from './scoring';
+import { LIVE } from './look';
+import { regionOf, score, subRange, valueAt, zoneOf } from './scoring';
 
 describe('score', () => {
   it.each([
@@ -35,5 +36,29 @@ describe('valueAt', () => {
     ['weight', 60, 6],
   ] as const)('%s scores %d at %d', (measure, at, expected) => {
     expect(valueAt(measure, at)).toBeCloseTo(expected);
+  });
+});
+
+describe('regionOf', () => {
+  it.each([
+    [22, 25, 'full-fem'], [50, 50, 'full-andro'], [77, 77, 'full-masc'],
+    [20, 77, 'overfull-andro'], [77, 20, 'underfull-andro'],
+    [10, 50, 'overfull-fem'], [48, 92, 'overfull-masc'],
+    [50, 10, 'underfull-fem'], [90, 50, 'underfull-masc'],
+  ] as const)('size %d, weight %d is %s', (size, weight, region) => {
+    expect(regionOf(size, weight)).toBe(region);
+  });
+
+  it('keeps both androgynous borders andro, and both diagonal borders full', () => {
+    const along = (at: number) => regionOf(at, at);
+    expect([39.9, 40, 60, 60.1].map(along)).toEqual(['full-fem', 'full-andro', 'full-andro', 'full-masc']);
+    const off = (by: number) => regionOf(50 - by / 2, 50 + by / 2);
+    expect([20.2, 20, -20, -20.2].map(off)).toEqual(['overfull-andro', 'full-andro', 'full-andro', 'underfull-andro']);
+  });
+
+  it('takes its borders from the androgynous scores, mirrored', () => {
+    // Scores 30 to 55 are positions 45 to 70.
+    const look = { ...LIVE, ANDROGYNOUS_SCORES: [30, 55] };
+    expect([44, 45, 70, 71].map((at) => regionOf(at, at, look))).toEqual(['full-fem', 'full-andro', 'full-andro', 'full-masc']);
   });
 });

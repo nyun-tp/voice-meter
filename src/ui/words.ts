@@ -7,7 +7,7 @@ import { ENDS } from './draw';
 export const ZONE_WORDS: Record<Zone, string> = { masculine: 'Masculine', androgynous: 'Androgynous', feminine: 'Feminine' };
 export const NAMES: Record<Measure, string> = {
   pitch: 'Pitch',
-  resonance: 'Resonance',
+  resonance: 'Size',
   intonation: 'Intonation',
   weight: 'Vocal weight',
 };

@@ -1,6 +1,13 @@
 # Voice Meter
 
-A web page that listens to your voice and shows, live, its pitch, resonance, intonation and vocal weight, plus one meter from masculine to feminine that blends pitch, resonance and vocal weight.
+A web page that listens to your voice and shows, live, its pitch, size (resonance), intonation and vocal weight, plus one meter from masculine to feminine that blends pitch, size and vocal weight.
+
+## Views
+
+- **Fullness** (the default): a square map of vocal size, small to large, against vocal weight, light to heavy, with a heart where your voice is now and a trail of the last 3 seconds. Under it are pitch and intonation. The diagonal is "full voice"; a voice heavier than its size is called overfull and a lighter one underfull. The names describe where a voice is, and none of them is a goal.
+- **Even** and **Pitch focus**: a line chart for each of the four measures.
+
+The map is this app's own drawing of the idea of the Fullness Chart by Clover Grigsby and Zheanna Erose (design by Altamira, adapted from Grigsby's "UFO-FAM" chart).
 
 ## Your audio stays on your device
 
@@ -18,7 +25,9 @@ Safari can erase a site's data after about a week without a visit, so use Save f
 
 ## What the readings are
 
-The meter blends pitch (45%), resonance (45%) and vocal weight (10%). Intonation has its own chart but is not counted on the meter, because in our tests it did not tell voices labelled female from voices labelled male.
+Size is measured from resonance, the spacing of the voice's formants: wider spacing reads as a smaller size, narrower as a larger one.
+
+The meter blends pitch (45%), size (45%) and vocal weight (10%). Intonation has its own chart but is not counted on the meter, because in our tests it did not tell voices labelled female from voices labelled male.
 
 The readings are estimates of how a voice sounds at this moment, from a few measurements. They are not a verdict on anyone's voice or gender, and not a goal to reach. Listeners weigh more than these four things.
 
@@ -28,12 +37,12 @@ The readings are estimates of how a voice sounds at this moment, from a few meas
 - Vocal weight is read from the two lowest harmonics of your voice. A microphone or room that cuts bass, or a very different pitch, can shift it. Raising your pitch by a few semitones makes it read lighter even if nothing else changed.
 - Vocal weight often has no reading on vowels like "ee" and "oo" at higher pitches. That is on purpose: it would be wrong there.
 - Intonation looks back over the last 10 seconds. The figure saved with a clip uses the clip's own speech alone, all of it, so it can differ from what the chart shows.
-- Resonance and vocal weight are averaged over about 2 seconds of voice, so they take a few seconds to follow a change. Pauses are not counted, so right after a short one they still show the voice from before it. After a silence of more than 5 seconds they start over on the charts, but the meter still mixes in the earlier voice for about 5 seconds.
-- Resonance follows a darker voice less than a brighter one, and a low voice may hardly read darker when you darken it.
+- Size and vocal weight are averaged over about 2 seconds of voice, so they take a few seconds to follow a change. Pauses are not counted, so right after a short one they still show the voice from before it. After a silence of more than 5 seconds they start over on the charts, but the meter still mixes in the earlier voice for about 5 seconds.
+- Size follows a voice made larger (darker) less than one made smaller (brighter), and a low voice may hardly read larger when you darken it.
 - Very low, creaky voice under 65 Hz is not charted.
 - A very quiet note held with no pauses can drop out after a few seconds.
-- A microphone with a sample rate under 10.5 kHz cannot show resonance, so the meter does not start.
-- A phone-quality Bluetooth headset can hide the resonance range, so the built-in mic or a wired one is better.
+- A microphone with a sample rate under 10.5 kHz cannot show size, so the meter does not start.
+- A phone-quality Bluetooth headset can hide the range that size is read from, so the built-in mic or a wired one is better.
 - The app keeps the screen on while listening, where the browser allows it.
 
 ## Run it

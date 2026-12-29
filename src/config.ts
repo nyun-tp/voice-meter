@@ -86,6 +86,10 @@ export const CHART_MARGIN = 0.15;
 // The pitch line crosses this many missing frames. The smoothed lines and the live heart wait HOLD_AFTER_S instead.
 export const BRIDGE_FRAMES = 2;
 
+// Fullness map. A voice whose weight and size positions (0 to 100) differ by more than this is over- or underfull.
+export const FULLNESS_OFF = 20;
+export const TRAIL_SECONDS = 3; // of the map's fading trail
+
 // Screen.
 export const TEXT_REFRESH_MS = 250; // text, and with reduced motion the drawings too
 export const FONT_WAIT_MS = 1000; // drawing waits this long at most for the font

@@ -3,7 +3,7 @@ import { expect, type Download, type Locator, type Page } from '@playwright/test
 import { encodeWav } from '../src/clips/recording';
 import * as config from '../src/config';
 import { CLIP_MAX_SECONDS, PRESS_DEBOUNCE_MS } from '../src/config';
-import { button, hide, LANDSCAPE, listen, meter, PHONE, read, test, word } from './page';
+import { button, evenSaved, hide, LANDSCAPE, listen, meter, PHONE, read, test, word } from './page';
 
 const finish = (page: Page) => page.getByRole('button', { name: /^Finish \d:\d\d$/ });
 const clips = (page: Page) => page.getByRole('button', { name: /^Clips \(\d+\)$/ });
@@ -78,7 +78,7 @@ test('record, finish, list, and still there after a reload', async ({ page }) =>
   await expect(items(page)).toContainText(/0:0[12]/);
   await expect(items(page)).toContainText('Feminine');
   await expect(items(page)).toContainText(/Pitch\s*\d+ Hz/);
-  await expect(items(page)).toContainText(/Resonance\s*\d+ Hz/);
+  await expect(items(page)).toContainText(/Size\s*\d+ Hz/);
   await expect(items(page)).toContainText(/Intonation\s*\d+ semitones?/);
   await expect(items(page)).toContainText(/Vocal weight \(estimate\)\s*-?\d+ dB/);
   const { details, sound } = await stored(page);
@@ -231,7 +231,7 @@ test('a replay moves the charts, ends on the stored reading, and Close goes back
   const last = details[0].readings.at(-1);
   await expect(card.locator('[aria-live]')).toHaveText(ZONE_WORDS[last.zone]);
   const label = await card.getByRole('img').getAttribute('aria-label');
-  const names: Record<string, string> = { pitch: 'Pitch', resonance: 'Resonance', intonation: 'Intonation', weight: 'Vocal weight' };
+  const names: Record<string, string> = { pitch: 'Pitch', resonance: 'Size', intonation: 'Intonation', weight: 'Vocal weight' };
   const each = Object.entries(last.markers as Record<string, number>)
     .map(([m, s]) => `${names[m]} ${ZONE_WORDS[s < 40 ? 'masculine' : s > 60 ? 'feminine' : 'androgynous']}`);
   expect(label).toBe(`Meter: ${ZONE_WORDS[last.zone]}. ${each.join(', ')}`);
@@ -832,31 +832,32 @@ const chart = (page: Page, name: string) => page.getByRole('img', { name: new Re
 const replayed = (page: Page) => page.getByRole('region', { name: /^Clip from/ });
 
 test('a clip recorded with other scales keeps its words, and says so', async ({ page }) => {
+  await evenSaved(page);
   await plant(page, OTHER);
   await clips(page).click();
   await expect(items(page)).toContainText(EARLIER);
   await expect(items(page)).toContainText(/Pitch\s*200 Hz, soprano range/);
-  await expect(items(page)).toContainText(/Resonance\s*1180 Hz, dark/);
+  await expect(items(page)).toContainText(/Size\s*1180 Hz, large/);
   await expect(items(page)).toContainText(/Intonation\s*3 semitones, melodic/);
   await expect(items(page)).toContainText(/Vocal weight \(estimate\)\s*-23 dB, heavy/);
   await button(dialog(page), 'Play').click();
   await expect(replayed(page)).toContainText(EARLIER);
   await expect(button(page, 'Play')).toBeVisible({ timeout: 8000 });
   await expect(chart(page, 'Pitch')).toHaveAccessibleName('Pitch chart: 200 Hz, soprano range');
-  await expect(chart(page, 'Resonance')).toHaveAccessibleName('Resonance chart: 1180 Hz spacing, dark');
+  await expect(chart(page, 'Size')).toHaveAccessibleName('Size chart: 1180 Hz spacing, large');
   await expect(chart(page, 'Intonation')).toHaveAccessibleName('Intonation chart: 3 semitones, melodic');
   await expect(chart(page, 'Vocal weight')).toHaveAccessibleName('Vocal weight chart: -23 dB, heavy');
   // The live view keeps its own scales.
   await button(page, 'Start').click();
   await expect(word(page)).toHaveText('Feminine', { timeout: 5000 });
   await expect(meter(page)).not.toContainText(EARLIER);
-  await expect(chart(page, 'Resonance')).toHaveAccessibleName(/bright$/);
+  await expect(chart(page, 'Size')).toHaveAccessibleName(/small$/);
 });
 
 test('a clip recorded with the live scales says nothing about versions', async ({ page }) => {
   await plant(page, config);
   await clips(page).click();
-  await expect(items(page)).toContainText(/Resonance\s*1180 Hz, bright/);
+  await expect(items(page)).toContainText(/Size\s*1180 Hz, small/);
   await expect(items(page)).not.toContainText(EARLIER);
   await button(dialog(page), 'Play').click();
   await expect(replayed(page)).toBeVisible();
@@ -868,14 +869,15 @@ for (const [how, broken] of [
   ['a broken', { SCORE_POINTS: { pitch: 'x' } }],
 ] as const) {
   test(`a clip with ${how} stored config still opens, replays and can be deleted`, async ({ page }) => {
+    await evenSaved(page);
     await plant(page, broken);
     await clips(page).click();
     await expect(items(page)).toContainText(EARLIER);
-    await expect(items(page)).toContainText(/Resonance\s*1180 Hz, bright/);
+    await expect(items(page)).toContainText(/Size\s*1180 Hz, small/);
     await button(dialog(page), 'Play').click();
     await expect(replayed(page)).toContainText(EARLIER);
     await expect(button(page, 'Play')).toBeVisible({ timeout: 8000 });
-    await expect(chart(page, 'Resonance')).toHaveAccessibleName('Resonance chart: 1180 Hz spacing, bright');
+    await expect(chart(page, 'Size')).toHaveAccessibleName('Size chart: 1180 Hz spacing, small');
     await button(page, 'Close').click();
     await clips(page).click();
     page.once('dialog', (d) => void d.accept());
@@ -885,29 +887,41 @@ for (const [how, broken] of [
   });
 }
 
+test('a clip replays in the Fullness view, placed by its own scales', async ({ page }) => {
+  await plant(page, OTHER);
+  await expect(button(page, 'Fullness')).toHaveAttribute('aria-pressed', 'true');
+  await clips(page).click();
+  await button(dialog(page), 'Play').click();
+  await expect(button(page, 'Play')).toBeVisible({ timeout: 8000 });
+  // By the live scales the same clip would be Overfull-masc.
+  await expect(page.getByRole('img', { name: /^Fullness map:/ })).toHaveAccessibleName('Fullness map: Full-masc');
+  await expect(page.getByRole('region', { name: 'Fullness' })).toContainText('Full-masc');
+});
+
 // Recorded by the build of commit 673d100, whose weight was a band balance: lower was lighter.
 test('a real clip from an earlier version looks as it did, beside a new one', async ({ page }) => {
+  await evenSaved(page);
   await put(page, JSON.parse(readFileSync(new URL('fixtures/clip-673d100.json', import.meta.url), 'utf8')));
   await clips(page).click();
   await expect(items(page)).toContainText(EARLIER);
   await expect(items(page)).toContainText(/Pitch\s*185 Hz, alto range/);
-  await expect(items(page)).toContainText(/Resonance\s*1116 Hz, medium/);
+  await expect(items(page)).toContainText(/Size\s*1116 Hz, medium/);
   await expect(items(page)).toContainText(/Intonation\s*5 semitones, flat/);
   await expect(items(page)).toContainText(/Vocal weight \(estimate\)\s*-2 dB, heavy/);
   await button(dialog(page), 'Play').click();
   await expect(replayed(page)).toContainText(EARLIER);
   await expect(button(page, 'Play')).toBeVisible({ timeout: 8000 });
   await expect(chart(page, 'Pitch')).toHaveAccessibleName('Pitch chart: 171 Hz, alto range');
-  await expect(chart(page, 'Resonance')).toHaveAccessibleName('Resonance chart: 1116 Hz spacing, medium');
+  await expect(chart(page, 'Size')).toHaveAccessibleName('Size chart: 1116 Hz spacing, medium');
   await expect(chart(page, 'Intonation')).toHaveAccessibleName('Intonation chart: 5 semitones, flat');
   await expect(chart(page, 'Vocal weight')).toHaveAccessibleName('Vocal weight chart: -5 dB, heavy');
   // Its meter keeps the intonation dot it was shown with.
   await expect(page.getByRole('img', { name: /^Meter:/ })).toHaveAccessibleName(
-    'Meter: Androgynous. Pitch Feminine, Resonance Androgynous, Intonation Masculine, Vocal weight Masculine',
+    'Meter: Androgynous. Pitch Feminine, Size Androgynous, Intonation Masculine, Vocal weight Masculine',
   );
   await button(page, 'Close').click();
   await read(page);
-  await expect(page.getByRole('img', { name: /^Meter:/ })).toHaveAccessibleName(/Pitch \w+, Resonance/);
+  await expect(page.getByRole('img', { name: /^Meter:/ })).toHaveAccessibleName(/Pitch \w+, Size/);
   await expect(page.getByRole('img', { name: /^Meter:/ })).not.toHaveAccessibleName(/Intonation/);
   await expect(chart(page, 'Intonation')).toBeVisible();
   await record(page);
@@ -929,6 +943,7 @@ test('a real clip from an earlier version looks as it did, beside a new one', as
 });
 
 test('a clip with no weight reading lists, replays and saves it as none', async ({ page }) => {
+  await evenSaved(page);
   await plant(page, config, { weight: null });
   await clips(page).click();
   await expect(items(page)).toContainText(/Vocal weight \(estimate\)\s*no reading/);

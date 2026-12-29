@@ -1,4 +1,4 @@
-import type { SUB_RANGE_FROM_HZ } from './config';
+import { FULLNESS_OFF, type SUB_RANGE_FROM_HZ } from './config';
 import { LIVE, type Look } from './look';
 import type { Measure, Zone } from './types';
 
@@ -30,4 +30,16 @@ export function zoneOf(score: number, look: Look = LIVE): Zone {
 export function subRange(hz: number, look: Look = LIVE): 'bass' | keyof typeof SUB_RANGE_FROM_HZ {
   const { baritone, tenor, alto, soprano } = look.SUB_RANGE_FROM_HZ;
   return hz < baritone ? 'bass' : hz < tenor ? 'baritone' : hz < alto ? 'tenor' : hz < soprano ? 'alto' : 'soprano';
+}
+
+export type Region = `${'full' | 'overfull' | 'underfull'}-${'fem' | 'andro' | 'masc'}`;
+
+/** The fullness map's region at a size and weight position, each 0 (small, light) to 100 (large, heavy). */
+export function regionOf(size: number, weight: number, look: Look = LIVE): Region {
+  const [from, to] = look.ANDROGYNOUS_SCORES;
+  // Positions run opposite to scores, so the borders are mirrored.
+  const along = (size + weight) / 2;
+  const off = weight - size;
+  const fullness = off > FULLNESS_OFF ? 'overfull' : off < -FULLNESS_OFF ? 'underfull' : 'full';
+  return `${fullness}-${along < 100 - to ? 'fem' : along > 100 - from ? 'masc' : 'andro'}`;
 }

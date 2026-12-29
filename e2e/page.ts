@@ -33,6 +33,12 @@ export function expected(errors: string[], message: RegExp): void {
   errors.splice(0, errors.length, ...others);
 }
 
+/** Starts from a saved choice of the Even view, which has all four charts. A later choice is kept. */
+export const evenSaved = (page: Page) =>
+  page.addInitScript(() => {
+    if (!localStorage.getItem('voice-meter:view')) localStorage.setItem('voice-meter:view', 'even');
+  });
+
 export async function listen(page: Page): Promise<void> {
   await page.goto('./');
   await button(page, 'Start').click();

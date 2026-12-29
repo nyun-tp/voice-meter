@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { chromium, expect, type Page } from '@playwright/test';
 import { PRESS_DEBOUNCE_MS } from '../src/config';
-import { button, expected, hide, LANDSCAPE, listen, meter, PHONE, read, test, watch, word } from './page';
+import { button, evenSaved, expected, hide, LANDSCAPE, listen, meter, PHONE, read, test, watch, word } from './page';
 import { fakeMic } from './voices';
 
 const pitchCard = (page: Page) => page.getByRole('region', { name: 'Pitch', exact: true });
@@ -83,6 +83,54 @@ const pastDoubleTap = (page: Page) => page.waitForTimeout(PRESS_DEBOUNCE_MS + 50
 const pictures = (page: Page) =>
   page.locator('canvas').evaluateAll((all) => all.map((c) => (c as HTMLCanvasElement).toDataURL()));
 
+const map = (page: Page) => page.getByRole('region', { name: 'Fullness', exact: true });
+const REGION = /(Full|Overfull|Underfull)-(fem|andro|masc)/;
+
+test('with nothing saved the Fullness view is shown, first in the switch', async ({ page }) => {
+  await page.goto('./');
+  await expect(page.getByRole('group', { name: 'View' }).getByRole('button')).toHaveText(['Fullness', 'Even', 'Pitch focus']);
+  await expect(button(page, 'Fullness')).toHaveAttribute('aria-pressed', 'true');
+  await expect(map(page)).toContainText('no reading');
+  await expect(map(page)).toContainText('After the Fullness Chart by Clover Grigsby and Zheanna Erose');
+  await expect(page.getByRole('img', { name: 'Fullness map: no reading' })).toBeVisible();
+  await expect(page.getByRole('main').getByRole('heading')).toHaveText(['Fullness', 'Pitch', 'Intonation']);
+});
+
+test('the Fullness view says the region, and keeps it after Stop', async ({ page }) => {
+  await read(page);
+  await expect(map(page).locator('.title p')).toHaveText(REGION);
+  const region = await map(page).locator('.title p').innerText();
+  await expect(page.getByRole('img', { name: /^Fullness map:/ })).toHaveAccessibleName(`Fullness map: ${region}`);
+  await button(page, 'Stop').click();
+  await expect(map(page).locator('.title p')).toHaveText(REGION);
+});
+
+test('a saved view is kept', async ({ page }) => {
+  await page.goto('./');
+  for (const view of ['Even', 'Pitch focus', 'Fullness']) {
+    await button(page, view).click();
+    await page.reload();
+    await expect(button(page, view)).toHaveAttribute('aria-pressed', 'true');
+  }
+});
+
+for (const [width, height] of [[320, 568], [390, 844], [1280, 800]]) {
+  test(`the Fullness view fits across at ${width}x${height}, with a square map`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await read(page);
+    const card = (await map(page).boundingBox())!;
+    expect(card.x + card.width).toBeLessThanOrEqual(width);
+    expect(await page.getByRole('main').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    const plot = (await page.getByRole('img', { name: /^Fullness map:/ }).boundingBox())!;
+    expect(plot.width).toBeGreaterThanOrEqual(240);
+    // The whole map, down to its size axis, without scrolling.
+    expect(plot.y + plot.height).toBeLessThanOrEqual(height);
+    const pitch = (await pitchCard(page).boundingBox())!;
+    if (width < 600) expect(pitch.y).toBeGreaterThanOrEqual(card.y + card.height);
+    else expect(pitch.x).toBeGreaterThanOrEqual(card.x + card.width);
+  });
+}
+
 test('high voice reads Feminine, low voice reads Masculine', async ({ page, baseURL, errors }) => {
   await read(page);
   const browser = await chromium.launch({ args: fakeMic('low') });
@@ -97,10 +145,11 @@ test('high voice reads Feminine, low voice reads Masculine', async ({ page, base
 });
 
 test('shows Hz and sub-range as text', async ({ page }) => {
+  await evenSaved(page);
   await read(page);
   await expect(pitchCard(page)).toContainText(/\d+ Hz, soprano range/);
   await expect(page.getByRole('img', { name: /Pitch chart: \d+ Hz, soprano range/ })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Resonance' })).toContainText(/\d+ Hz spacing, bright/);
+  await expect(page.getByRole('region', { name: 'Size' })).toContainText(/\d+ Hz spacing, small/);
   await expect(page.getByRole('region', { name: 'Intonation' })).toContainText(/\d+ semitones?, (flat|medium|melodic)/);
   await expect(page.getByRole('region', { name: /Vocal weight/ })).toContainText(/-?\d+ dB, (light|medium|heavy)/);
 });
@@ -117,6 +166,7 @@ test('no numeric meter score in the meter text or its accessible name', async ({
 });
 
 test('switching view keeps listening and is remembered after reload', async ({ page }) => {
+  await evenSaved(page);
   const count = await spy(page);
   await read(page);
   await expect(button(page, 'Even')).toHaveAttribute('aria-pressed', 'true');
@@ -129,6 +179,7 @@ test('switching view keeps listening and is remembered after reload', async ({ p
 });
 
 test('stop freezes the reading; start clears it first', async ({ page }) => {
+  await evenSaved(page);
   const count = await spy(page);
   await read(page);
   // Long enough for every line to reach the part of its chart a new session cannot.
@@ -276,6 +327,7 @@ for (const mode of ['refuse', 'missing'] as const) {
 }
 
 test('a headset rate below the context rate says the sound is too low', async ({ page }) => {
+  await evenSaved(page);
   await page.addInitScript(() => {
     const settings = MediaStreamTrack.prototype.getSettings;
     MediaStreamTrack.prototype.getSettings = function () {
@@ -285,10 +337,10 @@ test('a headset rate below the context rate says the sound is too low', async ({
   await page.goto('./?debug');
   await button(page, 'Start').click();
   await expect(word(page)).toHaveText(
-    "This microphone's sound quality is too low to read resonance. Try another one.",
+    "This microphone's sound quality is too low to read size. Try another one.",
   );
   await expect(pitchCard(page)).toContainText(/\d+ Hz, soprano range/);
-  await expect(page.getByRole('region', { name: 'Resonance' })).toContainText('no reading');
+  await expect(page.getByRole('region', { name: 'Size' })).toContainText('no reading');
   await expect(debug(page)).toContainText(/context sample rate: (44100|48000) Hz/);
   await expect(debug(page)).toContainText('mic sample rate: 8000 Hz');
 });
@@ -362,7 +414,7 @@ test('a microphone too slow for resonance says so, and pitch still works', async
   });
   await listen(page);
   await expect(word(page)).toHaveText(
-    "This microphone's sound quality is too low to read resonance. Try another one.",
+    "This microphone's sound quality is too low to read size. Try another one.",
   );
   await expect(pitchCard(page)).toContainText(/\d+ Hz, soprano range/);
 });
@@ -431,11 +483,11 @@ test('Pitch focus fits at 390x664', async ({ page }) => {
 });
 
 test('top bar stays within the card edges at 390 and 320 wide', async ({ page }) => {
-  for (const width of [390, 320]) {
+  for (const width of [390, 360, 320]) {
     await page.setViewportSize({ width, height: 664 });
     await page.goto('./');
     const card = (await meter(page).boundingBox())!;
-    const parts = [page.getByRole('heading', { level: 1 }), ...['Even', 'Pitch focus', 'Start'].map((n) => button(page, n))];
+    const parts = [page.getByRole('heading', { level: 1 }), ...['Fullness', 'Even', 'Pitch focus', 'Start'].map((n) => button(page, n))];
     let edge = card.x - 0.5;
     for (const part of parts) {
       const box = (await part.boundingBox())!;
@@ -448,6 +500,7 @@ test('top bar stays within the card edges at 390 and 320 wide', async ({ page })
 });
 
 test('Even view on a phone keeps the meter visible while charts scroll', async ({ page }) => {
+  await evenSaved(page);
   await page.setViewportSize(PHONE);
   await read(page);
   const before = await meter(page).boundingBox();
@@ -529,10 +582,10 @@ for (const [how, break_] of [
   ],
   ['holds an unknown value', () => localStorage.setItem('voice-meter:view', 'sideways')],
 ] as const) {
-  test(`storage that ${how} gives the Even view`, async ({ page }) => {
+  test(`storage that ${how} gives the Fullness view`, async ({ page }) => {
     await page.addInitScript(break_);
     await page.goto('./');
-    await expect(button(page, 'Even')).toHaveAttribute('aria-pressed', 'true');
+    await expect(button(page, 'Fullness')).toHaveAttribute('aria-pressed', 'true');
     await button(page, 'Pitch focus').click();
     await expect(button(page, 'Pitch focus')).toHaveAttribute('aria-pressed', 'true');
   });

@@ -2,24 +2,24 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { flushSync } from 'react-dom';
 import { FONT_WAIT_MS, PRESS_DEBOUNCE_MS, TEXT_REFRESH_MS } from '../config';
 import { LIVE, lookOf, type Look } from '../look';
-import { zoneOf } from '../scoring';
+import { regionOf, zoneOf } from '../scoring';
 import type { Frame, Measure, MeterReading, MicError, StopReason } from '../types';
 import type { Probe } from './debug';
 import { Clips, EARLIER, minutes } from './Clips';
-import { drawChart, drawMeter, FONT_FAMILY, METER_HEIGHT } from './draw';
-import { liveValue, runs } from './markers';
+import { drawChart, drawMap, drawMeter, FONT_FAMILY, METER_HEIGHT } from './draw';
+import { fullness, liveValue, runs } from './markers';
 import { useClips } from './useClips';
 import { useReplay } from './useReplay';
 import { useVoice, type AppState } from './useVoice';
 import { describe, NAMES, ZONE_WORDS } from './words';
 
-type View = 'even' | 'focus';
+type View = 'fullness' | 'even' | 'focus';
 const VIEW_KEY = 'voice-meter:view';
-const VIEWS: [View, string][] = [['even', 'Even'], ['focus', 'Pitch focus']];
+const VIEWS: [View, string][] = [['fullness', 'Fullness'], ['even', 'Even'], ['focus', 'Pitch focus']];
 
 const IDLE = 'Your voice stays on this device';
 const KEEP_TALKING = 'Keep talking';
-const LOW_QUALITY = "This microphone's sound quality is too low to read resonance. Try another one.";
+const LOW_QUALITY = "This microphone's sound quality is too low to read size. Try another one.";
 const ERRORS: Record<MicError, string> = {
   denied: 'Microphone is blocked. Allow it for this page in your browser settings, then reload and tap Start.',
   'no-mic': 'No microphone available. Connect one or close other apps using it, then tap Start.',
@@ -32,9 +32,10 @@ const STOPPED: Record<Exclude<StopReason, 'user'>, string> = {
 };
 function savedView(): View {
   try {
-    return localStorage.getItem(VIEW_KEY) === 'focus' ? 'focus' : 'even';
+    const saved = localStorage.getItem(VIEW_KEY);
+    return VIEWS.find(([id]) => id === saved)?.[0] ?? 'fullness';
   } catch {
-    return 'even';
+    return 'fullness';
   }
 }
 
@@ -146,6 +147,31 @@ function Chart({ measure, small = false, frames, look, ...canvas }: Drawing & { 
           draw={(ctx, w, h) => drawChart(ctx, w, h, measure, frames, frames[frames.length - 1]?.t ?? 0, small, look)}
         />
       </div>
+    </section>
+  );
+}
+
+function FullnessMap({ frames, look, ...canvas }: Drawing) {
+  const id = useId();
+  // The same place the map's dot is.
+  const { dot } = fullness(frames, frames[frames.length - 1]?.t ?? 0, look);
+  const region = dot && regionOf(dot.size, dot.weight, look);
+  const text = region ? region[0].toUpperCase() + region.slice(1) : 'no reading';
+  return (
+    <section className="panel map" aria-labelledby={id}>
+      <div className="title">
+        <h2 id={id}>Fullness</h2>
+        <p>{text}</p>
+      </div>
+      <div className="plot">
+        <Canvas
+          {...canvas}
+          source={frames}
+          label={`Fullness map: ${text}`}
+          draw={(ctx, w, h) => drawMap(ctx, w, h, frames, frames[frames.length - 1]?.t ?? 0, look)}
+        />
+      </div>
+      <p className="credit">After the Fullness Chart by Clover Grigsby and Zheanna Erose</p>
     </section>
   );
 }
@@ -350,7 +376,13 @@ export function App() {
           </div>
         </section>
         <main ref={charts} className={`charts ${view}`} aria-label="Charts" tabIndex={scrolls ? 0 : undefined}>
-          {view === 'even' ? (
+          {view === 'fullness' ? (
+            <>
+              <FullnessMap {...drawing} />
+              {chart('pitch')}
+              {chart('intonation')}
+            </>
+          ) : view === 'even' ? (
             (['pitch', 'resonance', 'intonation', 'weight'] as const).map((measure) => chart(measure))
           ) : (
             <>

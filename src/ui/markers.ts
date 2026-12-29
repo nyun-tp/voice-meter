@@ -1,5 +1,7 @@
 // Where things go, with no canvas and no DOM.
+import { TRAIL_SECONDS } from '../config';
 import { LIVE, type Look } from '../look';
+import { score } from '../scoring';
 import type { Frame, Measure, MeterReading } from '../types';
 
 export const METER_PAD = 12; // meter track inset, room for half a heart
@@ -108,4 +110,32 @@ export function liveValue(split: Point[][], now: number, look: Look = LIVE): Poi
   const run = split[split.length - 1];
   const point = run?.[run.length - 1];
   return point && now - point.t < look.HOLD_AFTER_S - ROUNDING_S ? point : null;
+}
+
+/** A place on the fullness map, each way 0 (small, light) to 100 (large, heavy). */
+export interface Spot {
+  size: number;
+  weight: number;
+}
+
+/** The fullness map's dot and trail at `now`. The dot is where the two charts' live values are; both are needed. */
+export function fullness(
+  frames: Frame[],
+  now: number,
+  look: Look = LIVE,
+): { dot: Spot | null; trail: (Spot & { t: number })[][] } {
+  const position = (measure: 'resonance' | 'weight', value: number): number => 100 - score(measure, value, look);
+  const live = (measure: 'resonance' | 'weight') =>
+    liveValue(runs(frames, measure, now - look.CHART_SECONDS, now, look), now, look);
+  const size = live('resonance');
+  const weight = live('weight');
+  const dot = size && weight ? { size: position('resonance', size.value), weight: position('weight', weight.value) } : null;
+  // Only frames with both, so that the two split into the same runs.
+  const both = frames.map((f) => (f.resonance === null || f.weight === null ? { ...f, resonance: null, weight: null } : f));
+  const from = now - TRAIL_SECONDS - ROUNDING_S;
+  const weights = runs(both, 'weight', from, now, look);
+  const trail = runs(both, 'resonance', from, now, look).map((run, i) =>
+    run.map(({ t, value }, j) => ({ t, size: position('resonance', value), weight: position('weight', weights[i][j].value) })),
+  );
+  return { dot, trail };
 }

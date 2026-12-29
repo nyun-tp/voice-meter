@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { PITCH_STEP_S } from '../config';
+import { PITCH_STEP_S, TRAIL_SECONDS } from '../config';
 import { score } from '../scoring';
 import type { Frame, Measure } from '../types';
-import { chartY, liveValue, METER_PAD, placeMarkers, runs } from './markers';
+import { chartY, liveValue, METER_PAD, placeMarkers, runs, fullness } from './markers';
 
 const LABEL_WIDTHS: Record<Measure, number> = { pitch: 34, resonance: 60, intonation: 60, weight: 40 };
 const labelWidth = (m: Measure): number => LABEL_WIDTHS[m];
@@ -182,5 +182,47 @@ describe('liveValue', () => {
 
   it('is nothing without values', () => {
     expect(liveValue([], 1)).toBeNull();
+  });
+});
+
+describe('fullness', () => {
+  // Resonance 1117.5 and weight 3 are both score 50; 955 and -3 are score 0, so positions 100.
+  const both = (n: number, values: Partial<Frame> = {}): Frame[] =>
+    Array.from({ length: n }, (_, i) => ({
+      t: (i + 1) * PITCH_STEP_S,
+      voiced: true,
+      pitch: 200,
+      resonance: 1117.5,
+      intonation: null,
+      weight: 3,
+      ...values,
+    }));
+  const at = (frames: Frame[]) => fullness(frames, frames[frames.length - 1]?.t ?? 0);
+
+  it('places the dot by size and weight positions, 100 less each score', () => {
+    expect(at(both(4, { resonance: 955 })).dot).toEqual({ size: 100, weight: 50 });
+    expect(at(both(4, { weight: -3 })).dot).toEqual({ size: 50, weight: 100 });
+  });
+
+  it.each(['resonance', 'weight'] as const)('has no dot and no trail without %s', (measure) => {
+    expect(at(both(8, { [measure]: null }))).toEqual({ dot: null, trail: [] });
+    expect(at([])).toEqual({ dot: null, trail: [] });
+  });
+
+  it.each(['resonance', 'weight'] as const)('drops the dot when %s has been missing for 0.3 s', (measure) => {
+    const frames = [...both(4), ...both(20).slice(4).map((f) => ({ ...f, [measure]: null }))];
+    expect(at(frames.slice(0, 15)).dot).not.toBeNull();
+    expect(at(frames).dot).toBeNull();
+  });
+
+  it.each(['resonance', 'weight'] as const)('breaks the trail where %s is missing', (measure) => {
+    const frames = both(40).map((f, i) => (i >= 10 && i < 22 ? { ...f, [measure]: null } : f));
+    expect(at(frames).trail.map((run) => run.length)).toEqual([10, 18]);
+  });
+
+  it('keeps only the last 3 s of trail', () => {
+    const { trail } = at(both(200));
+    expect(trail).toHaveLength(1);
+    expect(trail[0][0].t).toBeCloseTo(200 * PITCH_STEP_S - TRAIL_SECONDS);
   });
 });

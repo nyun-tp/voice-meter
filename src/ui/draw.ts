@@ -1,9 +1,9 @@
 // Canvas drawing. Sizes are CSS pixels; the caller has scaled the context for the screen.
-import { BAND_ALPHA, HELD_ALPHA } from '../config';
+import { BAND_ALPHA, FULLNESS_OFF, HELD_ALPHA, TRAIL_SECONDS } from '../config';
 import { LIVE, type Look } from '../look';
 import { valueAt } from '../scoring';
 import type { Frame, Measure, MeterReading } from '../types';
-import { chartY, liveValue, METER_PAD, placeMarkers, runs } from './markers';
+import { chartY, fullness, liveValue, METER_PAD, placeMarkers, runs } from './markers';
 
 export const COLORS = {
   page: '#FFF0FE',
@@ -23,7 +23,7 @@ const ZONE_NAMES = ['Masculine', 'Androgynous', 'Feminine'] as const;
 // The words above and below each chart, feminine end first.
 export const ENDS: Record<Measure, [string, string]> = {
   pitch: ['Feminine', 'Masculine'],
-  resonance: ['Bright', 'Dark'],
+  resonance: ['Small', 'Large'],
   intonation: ['Melodic', 'Flat'],
   weight: ['Light', 'Heavy'],
 };
@@ -47,7 +47,7 @@ const LABEL_CLEARANCE = 7; // from a name's middle to its leader line
 const ZONE_NAME_Y = 104;
 const MARKER_NAMES: Record<Measure, string> = {
   pitch: 'Pitch',
-  resonance: 'Resonance',
+  resonance: 'Size',
   intonation: 'Intonation',
   weight: 'Weight',
 };
@@ -149,6 +149,137 @@ export function drawChart(
   const live = liveValue(split, now, look);
   // The heart keeps its place through a short silence; only its line scrolls on.
   if (live) heart(ctx, end, y(live.value), radius);
+  ctx.restore();
+}
+
+const MAP_DOT_RADIUS = 8;
+// Where each region's name is centred, as size and weight positions.
+const REGIONS = [
+  ['full-', 'fem', 22, 22],
+  ['full-', 'andro', 50, 50],
+  ['full-', 'masc', 77, 77],
+  ['overfull-', 'fem', 10, 50],
+  ['overfull-', 'andro', 20, 77],
+  ['overfull-', 'masc', 48, 92],
+  ['underfull-', 'fem', 50, 10],
+  ['underfull-', 'andro', 77, 20],
+  ['underfull-', 'masc', 90, 50],
+] as const;
+
+/** The fullness map: size across, weight up, in the largest square that leaves room for the axis words. */
+export function drawMap(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  frames: Frame[],
+  now: number,
+  look: Look = LIVE,
+): void {
+  begin(ctx, w, h);
+  const side = Math.max(0, Math.min(w - WORD_ROW - PLOT_INSET, h - WORD_ROW - PLOT_INSET));
+  const left = WORD_ROW + (w - side - WORD_ROW - PLOT_INSET) / 2;
+  const top = PLOT_INSET;
+  const x = (size: number): number => left + (size / 100) * side;
+  const y = (weight: number): number => top + (1 - weight / 100) * side;
+  const path = (...points: [number, number][]): void => {
+    ctx.beginPath();
+    for (const [size, weight] of points) ctx.lineTo(x(size), y(weight));
+  };
+
+  const [from, to] = look.ANDROGYNOUS_SCORES;
+  // Twice the along borders: size plus weight on the lines that bound andro.
+  const low = 2 * (100 - to);
+  const high = 2 * (100 - from);
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(left, top, side, side, PLOT_RADIUS);
+  ctx.clip();
+  ctx.globalAlpha *= BAND_ALPHA;
+  ctx.fillStyle = COLORS.feminine;
+  path([0, 0], [low, 0], [0, low]);
+  ctx.fill();
+  ctx.fillStyle = COLORS.masculine;
+  path([100, 100], [high - 100, 100], [100, high - 100]);
+  ctx.fill();
+  ctx.globalAlpha /= BAND_ALPHA;
+  ctx.strokeStyle = COLORS.edge;
+  ctx.lineWidth = 1;
+  for (const line of [
+    [[0, FULLNESS_OFF], [100 - FULLNESS_OFF, 100]],
+    [[FULLNESS_OFF, 0], [100, 100 - FULLNESS_OFF]],
+    [[0, low], [low, 0]],
+    [[high - 100, 100], [100, high - 100]],
+  ] as [number, number][][]) {
+    path(...line);
+    ctx.stroke();
+  }
+  ctx.restore();
+  ctx.strokeStyle = COLORS.edge;
+  ctx.beginPath();
+  ctx.roundRect(left, top, side, side, PLOT_RADIUS);
+  ctx.stroke();
+  ctx.strokeStyle = COLORS.textSecondary;
+  path([0, 0], [100, 100]);
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.strokeStyle = COLORS.card;
+  ctx.lineWidth = 3;
+  /** Text with a halo, so that the lines under it do not cross its letters. */
+  const say = (text: string, atX: number, atY: number): void => {
+    ctx.strokeText(text, atX, atY);
+    ctx.fillText(text, atX, atY);
+  };
+  ctx.fillStyle = COLORS.textSecondary;
+  ctx.save();
+  ctx.translate(x(36), y(36));
+  ctx.rotate(-Math.PI / 4);
+  say('full voice', 0, -TEXT_PX / 2 - 2);
+  ctx.restore();
+  ctx.fillStyle = COLORS.text;
+  for (const [first, second, size, weight] of REGIONS) {
+    say(first, x(size), y(weight) - TEXT_PX / 2);
+    say(second, x(size), y(weight) + TEXT_PX / 2);
+  }
+
+  /** An axis: its end words at `side`'s ends and its name between them, along a line at height `atY`. */
+  const axis = (low: string, name: string, high: string, atY: number): void => {
+    ctx.fillStyle = COLORS.textSecondary;
+    ctx.textAlign = 'left';
+    ctx.fillText(low, -side / 2, atY);
+    ctx.textAlign = 'right';
+    ctx.fillText(high, side / 2, atY);
+    ctx.fillStyle = COLORS.text;
+    ctx.textAlign = 'center';
+    ctx.fillText(name, 0, atY);
+  };
+  ctx.save();
+  ctx.translate(x(50), y(0));
+  axis('small', 'Size', 'large', WORD_ROW / 2 + 1);
+  ctx.restore();
+  ctx.save();
+  ctx.translate(left, y(50));
+  ctx.rotate(-Math.PI / 2);
+  axis('light', 'Weight', 'heavy', -WORD_ROW / 2);
+  ctx.restore();
+
+  const { dot, trail } = fullness(frames, now, look);
+  ctx.strokeStyle = ctx.fillStyle = COLORS.voice;
+  ctx.lineWidth = 3;
+  for (const run of trail) {
+    // Each step is drawn on its own, fainter the older it is.
+    for (let i = run.length === 1 ? 0 : 1; i < run.length; i++) {
+      const a = run[Math.max(0, i - 1)];
+      const b = run[i];
+      ctx.globalAlpha = Math.max(0, 1 - (now - b.t) / TRAIL_SECONDS);
+      ctx.beginPath();
+      ctx.moveTo(x(a.size), y(a.weight));
+      ctx.lineTo(x(b.size), y(b.weight));
+      ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1;
+  if (dot) heart(ctx, x(dot.size), y(dot.weight), MAP_DOT_RADIUS);
   ctx.restore();
 }
 
