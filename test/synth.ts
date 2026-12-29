@@ -51,3 +51,26 @@ export function synthVoice(o: {
 }
 
 export const tube = (spacing: number): number[] => [0.5, 1.5, 2.5, 3.5, 4.5].map((n) => n * spacing);
+
+/** A room's own background sound: seeded white noise through resonators, at `rms`. */
+export function roomNoise(o: { peaks: number[]; seconds: number; sampleRate: number; rms: number }): Float32Array {
+  const signal = new Float64Array(Math.round(o.seconds * o.sampleRate));
+  let seed = 1;
+  for (let i = 0; i < signal.length; i++) {
+    seed = (seed * 48271) % 2147483647;
+    signal[i] = seed / 2147483647 - 0.5;
+  }
+  for (const frequency of o.peaks) {
+    const radius = Math.exp((-Math.PI * 300) / o.sampleRate);
+    const b = 2 * radius * Math.cos((2 * Math.PI * frequency) / o.sampleRate);
+    const c = -radius * radius;
+    for (let i = 0, y1 = 0, y2 = 0; i < signal.length; i++) {
+      const y = (1 - b - c) * signal[i] + b * y1 + c * y2;
+      y2 = y1;
+      y1 = y;
+      signal[i] = y;
+    }
+  }
+  const scale = o.rms / Math.sqrt(signal.reduce((sum, v) => sum + v * v, 0) / signal.length);
+  return Float32Array.from(signal, (v) => v * scale);
+}

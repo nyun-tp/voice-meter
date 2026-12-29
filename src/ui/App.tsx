@@ -7,7 +7,7 @@ import type { Frame, Measure, MeterReading, MicError, StopReason } from '../type
 import type { Probe } from './debug';
 import { Clips, EARLIER, minutes } from './Clips';
 import { drawChart, drawMap, drawMeter, FONT_FAMILY, METER_HEIGHT } from './draw';
-import { fullness, liveValue, runs } from './markers';
+import { fullness, liveValue, runs, sizeLost } from './markers';
 import { useClips } from './useClips';
 import { useReplay } from './useReplay';
 import { useVoice, type AppState } from './useVoice';
@@ -20,6 +20,7 @@ const VIEWS: [View, string][] = [['fullness', 'Fullness'], ['even', 'Even'], ['f
 const IDLE = 'Your voice stays on this device';
 const KEEP_TALKING = 'Keep talking';
 const LOW_QUALITY = "This microphone's sound quality is too low to read size. Try another one.";
+const TOO_QUIET = 'Too quiet to read size. Move closer to the mic or find a quieter room.';
 const ERRORS: Record<MicError, string> = {
   denied: 'Microphone is blocked. Allow it for this page in your browser settings, then reload and tap Start.',
   'no-mic': 'No microphone available. Connect one or close other apps using it, then tap Start.',
@@ -247,13 +248,14 @@ export function App() {
   const { frames, reading } = replayed ? replay : voice;
   const { zone, status } = reading.current;
   const stopped = !replayed && state.kind === 'stopped' && state.reason !== 'user' ? STOPPED[state.reason] : null;
+  const quiet = listening && !replayed && !lowQuality && sizeLost(voice.frames.current) && TOO_QUIET;
   // What stands where the meter's word goes, and whether it is the reading itself.
   let headline: ReactNode;
   let isWord = false;
   if (state.kind === 'error' && !replayed) headline = ERRORS[state.error];
   else if (zone) [headline, isWord] = [ZONE_WORDS[zone], true];
   else if (replayed) headline = replayed.micSampleRate < look.RESONANCE_MIN_SAMPLE_RATE ? LOW_QUALITY : KEEP_TALKING;
-  else if (listening) headline = lowQuality ? LOW_QUALITY : KEEP_TALKING;
+  else if (listening) headline = lowQuality ? LOW_QUALITY : quiet || KEEP_TALKING;
   else headline = stopped ?? IDLE;
 
   const drawing = { frames: frames.current, live: listening || replay.playing, state: state.kind, ready, look };
@@ -363,7 +365,7 @@ export function App() {
             )}
           </div>
           <p className="notice" role="status">
-            {(!listing && clips.notice) || (earlier && EARLIER) || (isWord && stopped)}
+            {(!listing && clips.notice) || (earlier && EARLIER) || (isWord && (stopped || quiet))}
           </p>
           <div className="plot" style={{ height: METER_HEIGHT }}>
             <Canvas

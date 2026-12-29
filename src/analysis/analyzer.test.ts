@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { synthVoice, tube } from '../../test/synth';
+import { roomNoise, synthVoice, tube } from '../../test/synth';
 import { Meter } from '../meter';
 import type { Frame } from '../types';
-import { liveValue, runs } from '../ui/markers';
+import { fullness, liveValue, runs, sizeLost } from '../ui/markers';
 import { Analyzer } from './analyzer';
 import { PitchTracker } from './pitch';
 
@@ -64,19 +64,19 @@ describe('Analyzer', () => {
     expect(new Analyzer(48000, 10499).push(samples)).toEqual(narrow);
   });
 
-  it('reports medians from the 5th voiced frame and intonation from the 40th', () => {
+  it('reports medians of weight from the 5th voiced frame, of size from the 8th, and intonation from the 40th', () => {
     const frames = analyze(voice(48000, 2), 48000);
     expect(frames.slice(0, 40).every((f) => f.voiced)).toBe(true);
-    expect(frames.findIndex((f) => f.resonance !== null)).toBe(4);
+    expect(frames.findIndex((f) => f.resonance !== null)).toBe(7);
     expect(frames.findIndex((f) => f.weight !== null)).toBe(4);
     expect(frames.findIndex((f) => f.intonation !== null)).toBe(39);
   });
 
-  it('flips a median half of its 2 s window after the voice changes', () => {
+  it('flips size after half of its 40 readings, and weight after half of its 2 s, when the voice changes', () => {
     const frames = analyze(join(voice(48000, 3, 200, 1000), voice(48000, 2, 200, 1180)), 48000);
     const at = (t: number): Frame => frames.find((f) => f.t >= t)!;
-    within(at(3.85).resonance!, 1000, 0.03); // a 1 s window has flipped by now
-    within(at(4.15).resonance!, 1180, 0.03); // a 3 s window has not
+    within(at(3.35).resonance!, 1000, 0.03); // 20 readings would have flipped by now
+    within(at(3.65).resonance!, 1180, 0.03); // 80 would not have
   });
 
   it('drops a one-frame octave jump, and the edge frame left beside it', () => {
@@ -102,7 +102,7 @@ describe('Analyzer', () => {
     expect(frames[19].voiced).toBe(true);
   });
 
-  it('takes medians over the last 2 s and intonation over the last 10 s', () => {
+  it('takes medians over the latest voice and intonation over the last 10 s', () => {
     const frames = analyze(join(voice(48000, 2, 150, 1000), voice(48000, 12, 200, 1180)), 48000);
     const at = (t: number): Frame => frames.find((f) => f.t >= t)!;
     within(at(1.9).resonance!, 1000, 0.03);
@@ -140,7 +140,7 @@ describe('Analyzer', () => {
     const frames = analyze(join(lead, voice(rate, 1)), rate);
     expect(frames.filter((f) => f.t < 0.6).some((f) => f.voiced)).toBe(false);
     const first = frames.findIndex((f) => f.voiced);
-    expect(frames.findIndex((f) => f.resonance !== null)).toBe(first + 4);
+    expect(frames.findIndex((f) => f.resonance !== null)).toBe(first + 7);
     expect(frames.findIndex((f) => f.weight !== null)).toBe(first + 4);
   });
 
@@ -209,7 +209,7 @@ describe('Analyzer', () => {
     // 75 ms of voice is too short to show anything.
     const frames = analyze(join(voice(16000, 0.1), new Float32Array(8 * 16000), BRIGHT()), 16000);
     const voiced = frames.filter((f) => f.t > 4 && f.voiced);
-    expect(voiced.findIndex((f) => f.resonance !== null)).toBe(4);
+    expect(voiced.findIndex((f) => f.resonance !== null)).toBe(7);
     expect(voiced.findIndex((f) => f.weight !== null)).toBe(4);
   });
 
@@ -270,4 +270,72 @@ describe('Analyzer', () => {
     check(analyzer);
     expect(seen.size).toBeGreaterThan(3);
   }, 120_000);
+});
+
+// A room with peaks of its own, about 1150 Hz spacing, under a voice of 1400. `loud` stands clear of it; in `quiet`
+// the spectrum falls faster and F3 and F4 are under it.
+const RATE = 16000;
+const loud = (seconds: number): Float32Array => voice(RATE, seconds, 200, 1400);
+const quiet = (seconds: number): Float32Array =>
+  synthVoice({ f0: 200, formants: tube(1400), seconds, sampleRate: RATE, tiltDbPerOctave: -18 }).map((v) => v * 0.1);
+const hush = (seconds: number): Float32Array => new Float32Array(seconds * RATE);
+const inRoom = (...parts: Float32Array[]): Frame[] => {
+  const out = join(hush(1), ...parts);
+  const room = roomNoise({ peaks: [600, 1700, 2800, 4000], seconds: out.length / RATE, sampleRate: RATE, rms: 0.003 });
+  return analyze(out.map((v, i) => v + room[i]), RATE);
+};
+const upTo = (frames: Frame[], t: number): Frame[] => frames.filter((f) => f.t <= t);
+
+describe('size in a room', () => {
+  it("gives the voice's size or none, never the room's", () => {
+    const frames = inRoom(quiet(4));
+    expect(frames.filter((f) => f.voiced).length).toBeGreaterThan(100);
+    for (const { resonance } of frames) if (resonance !== null) within(resonance, 1400, 0.1);
+  });
+
+  it('still gives the size of a voice that stands over the room', () => {
+    const frames = inRoom(loud(2), hush(1), loud(2));
+    within(frames.filter((f) => f.voiced).at(-1)!.resonance!, 1400, 0.05);
+  });
+
+  it('says size is lost after about 3 s of voice without it, not in silence, and no longer once it is back', () => {
+    const frames = inRoom(quiet(5), hush(1), quiet(1), hush(3), loud(2));
+    const at = (t: number): boolean => sizeLost(upTo(frames, t));
+    expect(at(3.5)).toBe(false); // 2.5 s of voice
+    expect(at(4.5)).toBe(true);
+    expect(at(6.9)).toBe(true); // a short pause does not blink it
+    expect(at(8)).toBe(true);
+    expect(at(10.5)).toBe(false); // silence
+    expect(at(13)).toBe(false); // size is back
+  });
+
+  it('keeps a shown size about 1 s past the last 8 readings, so the gate edge does not blink it', () => {
+    const last = inRoom(loud(3), quiet(10)).filter((f) => f.resonance !== null).at(-1)!;
+    // Quiet from 4 s. The 8th latest reading leaves the 4 s reach at 7.8 s.
+    expect(last.t).toBeGreaterThan(8.5);
+    expect(last.t).toBeLessThan(9.2);
+  });
+
+  it('says so too when the voice had a size before it went quiet', () => {
+    const frames = inRoom(loud(3), quiet(10));
+    expect(sizeLost(upTo(frames, 6))).toBe(false); // the last size is still shown
+    expect(sizeLost(frames)).toBe(true);
+  });
+
+  it('keeps the map\'s heart through a short loss, and the meter from jumping as size comes and goes', () => {
+    const turn = join(loud(3), quiet(2), loud(2), quiet(9));
+    const frames = inRoom(turn, turn);
+    const meter = new Meter();
+    let last: number | null = null;
+    let largest = 0;
+    frames.forEach((frame, i) => {
+      meter.push(frame);
+      const { position, status } = meter.read();
+      if (position !== null && last !== null && status === 'live') largest = Math.max(largest, Math.abs(position - last));
+      last = position;
+      if (frame.voiced && frame.t > 1.5 && frame.t < 8) expect(fullness(frames.slice(0, i + 1), frame.t).dot).not.toBeNull();
+    });
+    expect(frames.some((f) => f.voiced && f.resonance === null && f.t > 8)).toBe(true); // size did go
+    expect(largest).toBeLessThanOrEqual(1);
+  });
 });

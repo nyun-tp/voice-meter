@@ -9,6 +9,7 @@ import {
   RESONANCE_LOWPASS_HZ,
   RESONANCE_MIN_SAMPLE_RATE,
   RESONANCE_SAMPLE_RATE,
+  SIZE_BANDS_HZ,
 } from '../config';
 
 export { RESONANCE_WINDOW_S } from '../config';
@@ -158,6 +159,33 @@ export function findFormants(window: Float32Array, sampleRate: number): number[]
     }
   }
   return formants.sort((p, q) => p - q).slice(0, FORMANT_WEIGHTS.length);
+}
+
+let waves = { length: 0, bands: [] as Float64Array[][] };
+
+/** Level in dB around F3 and around F4, for telling voice from room. */
+export function sizeBandLevels(window: Float32Array, sampleRate: number): number[] {
+  const x = resample(window, sampleRate);
+  if (waves.length !== x.length) {
+    const step = RESONANCE_SAMPLE_RATE / x.length;
+    const wave = (hz: number, shift: number): Float64Array =>
+      Float64Array.from(x, (_, i) => (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (x.length - 1))) * Math.cos((2 * Math.PI * hz * i) / RESONANCE_SAMPLE_RATE - shift));
+    waves = {
+      length: x.length,
+      bands: SIZE_BANDS_HZ.map(([from, to]) =>
+        Array.from({ length: Math.floor((to - from) / step) }, (_, k) => [wave(from + k * step, 0), wave(from + k * step, Math.PI / 2)]).flat(),
+      ),
+    };
+  }
+  return waves.bands.map((band) => {
+    let power = 0;
+    for (const w of band) {
+      let sum = 0;
+      for (let i = 0; i < x.length; i++) sum += w[i] * x[i];
+      power += sum * sum;
+    }
+    return 10 * Math.log10(power / band.length + 1e-12);
+  });
 }
 
 // Formant spacing: weighted least-squares line through zero over F(i) = spacing * (i - 0.5).

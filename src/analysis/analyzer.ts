@@ -7,15 +7,25 @@ import {
   PITCH_STEP_S,
   RESONANCE_MIN_SAMPLE_RATE,
   RESONANCE_WINDOW_S,
+  SIZE_ABOVE_ROOM_DB,
+  SIZE_HOLD_S,
+  SIZE_MIN_READINGS,
+  SIZE_REACH_S,
+  SIZE_READINGS,
+  SIZE_ROOM_MIN_WINDOWS,
+  SIZE_ROOM_PERCENTILE,
+  SIZE_ROOM_WINDOWS,
 } from '../config';
 import type { Frame } from '../types';
 import { pitchSwing } from './intonation';
 import { dropIsolated, dropOctaveJump, PitchTracker } from './pitch';
-import { findFormants, formantSpacing } from './resonance';
+import { findFormants, formantSpacing, sizeBandLevels } from './resonance';
 import { h1h2 } from './weight';
 
 const MEDIAN_FRAMES = Math.round(MEDIAN_WINDOW_S / PITCH_STEP_S);
 const FORGET_FRAMES = Math.round(MEDIAN_FORGET_AFTER_S / PITCH_STEP_S);
+const REACH_FRAMES = Math.round(SIZE_REACH_S / PITCH_STEP_S);
+const HOLD_FRAMES = Math.round(SIZE_HOLD_S / PITCH_STEP_S);
 const INTONATION_FRAMES = Math.round(INTONATION_WINDOW_S / PITCH_STEP_S);
 
 // What one window says, before clean-up has seen the next one.
@@ -47,11 +57,15 @@ export class Analyzer {
   private windows = 0; // windows read so far
   private previous: number | null = null; // raw pitch of the frame before `pending`
   private pending: Raw | undefined;
-  // The latest voiced frames, MEDIAN_WINDOW_S of voice at most; only a long silence empties it.
+  // The latest voiced frames, SIZE_REACH_S of voice at most; only a long silence empties it.
   private readonly recent: Voiced[] = [];
+  // Levels around F3 and F4 in the latest windows without voice: the room.
+  private readonly room: number[][] = [];
   // Readings each median needs before it is shown, and whether it has ever been shown.
   private readonly needed = { resonance: MEDIAN_MIN_VALUES, weight: MEDIAN_MIN_VALUES };
   private readonly shown = { resonance: false, weight: false };
+  // The last size enough readings stood behind, and the voiced frames it may still be shown for without them.
+  private held = { size: 0, frames: 0 };
   // Cleaned voiced frames of the last INTONATION_WINDOW_S.
   private readonly history: Voiced[] = [];
 
@@ -89,17 +103,37 @@ export class Analyzer {
 
   private read(): Raw {
     const pitch = this.tracker.read(this.middle);
-    if (pitch === null) return { pitch, resonance: null, weight: null };
+    if (pitch === null) {
+      if (this.hearsResonance) this.hearRoom();
+      return { pitch, resonance: null, weight: null };
+    }
     const formants = findFormants(this.window, this.sampleRate);
     return {
       pitch,
-      resonance: this.hearsResonance ? formantSpacing(formants) : null,
+      resonance: this.hearsResonance && this.overRoom() ? formantSpacing(formants) : null,
       weight: h1h2(this.window, this.sampleRate, pitch, formants),
     };
   }
 
+  private overRoom(): boolean {
+    const { room } = this;
+    if (room.length < SIZE_ROOM_MIN_WINDOWS) return true;
+    return sizeBandLevels(this.window, this.sampleRate).every((level, band) => {
+      const sorted = room.map((levels) => levels[band]).sort((a, b) => a - b);
+      return level > sorted[Math.floor(SIZE_ROOM_PERCENTILE * (sorted.length - 1))] + SIZE_ABOVE_ROOM_DB;
+    });
+  }
+
+  private hearRoom(): void {
+    const levels = sizeBandLevels(this.window, this.sampleRate);
+    if (!levels.every((level) => level > -100)) return; // digital silence says nothing about the room
+    this.room.push(levels);
+    if (this.room.length > SIZE_ROOM_WINDOWS) this.room.shift();
+  }
+
   private forget(): void {
     this.recent.length = 0;
+    this.held.frames = 0;
     // A first reading is never made to wait longer.
     for (const measure of ['resonance', 'weight'] as const) {
       if (this.shown[measure]) this.needed[measure] = MEDIAN_MIN_VALUES_AFTER_FORGET;
@@ -107,14 +141,28 @@ export class Analyzer {
   }
 
   private smoothed(measure: 'resonance' | 'weight'): number | null {
+    // Weight looks at the last MEDIAN_WINDOW_S of voice; size at its latest readings, from further back.
     // The longer wait lasts only until the window has filled: a voice with few usable values may never have that many.
     const needed = this.recent.length < MEDIAN_FRAMES ? this.needed[measure] : MEDIAN_MIN_VALUES;
-    const value = median(this.recent.map((v) => v[measure]), needed);
+    const value =
+      measure === 'weight'
+        ? median(this.recent.slice(-MEDIAN_FRAMES).map((v) => v.weight), needed)
+        : median(
+            this.recent.map((v) => v.resonance).filter((v) => v !== null).slice(-SIZE_READINGS),
+            Math.max(needed, SIZE_MIN_READINGS),
+          );
     if (value !== null) {
       this.needed[measure] = MEDIAN_MIN_VALUES;
       this.shown[measure] = true;
     }
     return value;
+  }
+
+  private size(): number | null {
+    const size = this.smoothed('resonance');
+    if (size !== null) this.held = { size, frames: HOLD_FRAMES };
+    else if (this.held.frames-- > 0) return this.held.size;
+    return size;
   }
 
   private frame(index: number, raw: Raw, next: number | null): Frame {
@@ -127,14 +175,14 @@ export class Analyzer {
     const voiced = { ...raw, pitch, index };
     if (recent.length && index - recent[recent.length - 1].index > FORGET_FRAMES) this.forget();
     recent.push(voiced);
-    if (recent.length > MEDIAN_FRAMES) recent.shift();
+    if (recent.length > REACH_FRAMES) recent.shift();
     history.push(voiced);
     while (history[0].index <= index - INTONATION_FRAMES) history.shift();
     return {
       t,
       voiced: true,
       pitch,
-      resonance: this.smoothed('resonance'),
+      resonance: this.size(),
       intonation: pitchSwing(history.map((v) => v.pitch)),
       weight: this.smoothed('weight'),
     };

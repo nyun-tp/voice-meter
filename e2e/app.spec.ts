@@ -682,3 +682,21 @@ test('the license texts of everything bundled are served with the app', async ({
   expect(served).toContain(text('vite/LICENSE.md').split('# Licenses of bundled dependencies')[0].trim());
   expect(await (await request.get('./')).text()).toContain('licenses.txt');
 });
+
+test('a voice that fades under the room is told size cannot be read, beside the zone word', async ({ baseURL, errors }) => {
+  const browser = await chromium.launch({ args: fakeMic('fading') });
+  try {
+    const page = await browser.newPage({ baseURL });
+    watch(page, errors);
+    await listen(page);
+    await expect(word(page)).toHaveText('Feminine', { timeout: 5000 });
+    await expect(meter(page)).not.toContainText('Too quiet');
+    await expect(meter(page).getByRole('status')).toHaveText(
+      'Too quiet to read size. Move closer to the mic or find a quieter room.',
+      { timeout: 15_000 },
+    );
+    await expect(word(page)).toHaveText('Feminine');
+  } finally {
+    await browser.close();
+  }
+});

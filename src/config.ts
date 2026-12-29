@@ -17,6 +17,21 @@ export const FORMANT_MAX_BANDWIDTH_HZ = 1200;
 export const FORMANT_WEIGHTS = [0.5, 0.5, 1, 1]; // F1 to F4
 export const F3_F4_MAX_DISAGREEMENT = 0.2;
 
+// Size is read only from windows where the voice stands above the room around F3 and around F4. In a light or quiet
+// voice those two sink under the room's own noise, and the formant finder then reads the room instead of the voice.
+export const SIZE_BANDS_HZ = [[2000, 3200], [3200, 4800]]; // where F3 and F4 are looked for
+export const SIZE_ABOVE_ROOM_DB = 5; // how far over the room each band must be: less lets the room's formants in
+export const SIZE_ROOM_PERCENTILE = 0.3; // the room's level: low enough that breaths and consonants do not raise it
+export const SIZE_ROOM_WINDOWS = 60; // latest windows without voice that the room is learned from, so it can change
+export const SIZE_ROOM_MIN_WINDOWS = 8; // until this many are heard every window counts, as too little is known
+export const SIZE_READINGS = 40; // size is the median of this many of the latest readings, to follow a change
+export const SIZE_REACH_S = 4; // of voice they may come from: further than weight, as fewer windows have a size
+export const SIZE_MIN_READINGS = 8; // fewer is no size: few windows from a marginal voice scatter widely
+export const SIZE_HOLD_S = 1; // of voice a shown size outlives that minimum, or a voice at the gate's edge blinks
+// The screen says size cannot be read after this much voice without it,
+export const SIZE_LOST_S = 3;
+export const SIZE_LOST_PAUSE_S = 1.5; // and stops saying so in a silence this long; shorter pauses must not blink it
+
 // Pitch and the speech gate.
 export const PITCH_WINDOW_S = 0.03;
 export const PITCH_STEP_S = 0.025; // between reads

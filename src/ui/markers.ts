@@ -1,5 +1,11 @@
 // Where things go, with no canvas and no DOM.
-import { TRAIL_SECONDS } from '../config';
+import {
+  MEDIAN_FORGET_AFTER_S,
+  PITCH_STEP_S,
+  SIZE_LOST_PAUSE_S,
+  SIZE_LOST_S,
+  TRAIL_SECONDS,
+} from '../config';
 import { LIVE, type Look } from '../look';
 import { score } from '../scoring';
 import type { Frame, Measure, MeterReading } from '../types';
@@ -138,4 +144,23 @@ export function fullness(
     run.map(({ t, value }, j) => ({ t, size: position('resonance', value), weight: position('weight', weights[i][j].value) })),
   );
   return { dot, trail };
+}
+
+/** Whether there is voice and it has gone SIZE_LOST_S without a size; `frames` are in time order. */
+export function sizeLost(frames: Frame[]): boolean {
+  let voiced = 0;
+  let silent = 0;
+  for (let i = frames.length - 1; i >= 0; i--) {
+    if (!frames[i].voiced) {
+      // Silent now, or a silence so long that what came before it says nothing about the voice now.
+      const most = voiced ? MEDIAN_FORGET_AFTER_S : SIZE_LOST_PAUSE_S;
+      if (++silent * PITCH_STEP_S >= most) break;
+    } else if (frames[i].resonance !== null) {
+      break;
+    } else {
+      voiced++;
+      silent = 0;
+    }
+  }
+  return voiced * PITCH_STEP_S >= SIZE_LOST_S;
 }

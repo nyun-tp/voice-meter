@@ -17,7 +17,7 @@ All analysis runs in your browser, and on the published page nothing is sent any
 
 While it listens, Record keeps up to a minute of sound together with the readings shown during it. After you tap Stop, Clips lists them: play one and the charts and meter move as they did live, with the charts starting empty, add a note, delete it, or use Save file to get the sound (WAV) and the numbers (JSON).
 
-A clip made with an earlier version of the app keeps the words and chart scales it was recorded with, and says "Measured with an earlier version". Its numbers may not compare with newer ones: vocal weight, for one, used to be measured in a different way.
+A clip made with an earlier version of the app keeps the words and chart scales it was recorded with, and says "Measured with an earlier version". Its numbers may not compare with newer ones: vocal weight, for one, used to be measured in a different way, and size used to be read from the room too when the voice was quiet.
 
 Closing or reloading the page loses a clip you are still recording; the browser may ask first, but do not count on it, least of all on a phone.
 
@@ -33,6 +33,8 @@ The published page and builds do none of this, and neither does `npm run phone` 
 
 Size is measured from resonance, the spacing of the voice's formants: wider spacing reads as a smaller size, narrower as a larger one.
 
+The upper two formants it needs are faint in a light or quiet voice and can sink under the room's own noise, where they would give the room's size instead of yours. So size is read only while the voice stands clear of the room around both, as learned from the gaps between your words. When there has been voice but no size for about 3 seconds, the app says so: move closer to the mic or find a quieter room. Until then the last size it could read stays on screen for a few seconds.
+
 The meter blends pitch (45%), size (45%) and vocal weight (10%). Intonation has its own chart but is not counted on the meter, because in our tests it did not tell voices labelled female from voices labelled male.
 
 The readings are estimates of how a voice sounds at this moment, from a few measurements. They are not a verdict on anyone's voice or gender, and not a goal to reach. Listeners weigh more than these four things.
@@ -43,9 +45,10 @@ The readings are estimates of how a voice sounds at this moment, from a few meas
 - Vocal weight is read from the two lowest harmonics of your voice. A microphone or room that cuts bass, or a very different pitch, can shift it. Raising your pitch by a few semitones makes it read lighter even if nothing else changed.
 - Vocal weight often has no reading on vowels like "ee" and "oo" at higher pitches. That is on purpose: it would be wrong there.
 - Intonation looks back over the last 10 seconds. The figure saved with a clip uses the clip's own speech alone, all of it, so it can differ from what the chart shows.
-- Size and vocal weight are averaged over about 2 seconds of voice, so they take a few seconds to follow a change. Pauses are not counted, so right after a short one they still show the voice from before it. After a silence of more than 5 seconds they start over on the charts, but the meter still mixes in the earlier voice for about 5 seconds.
+- Vocal weight is averaged over about 2 seconds of voice, and size over its latest second of readable voice, taken from up to the last 4 seconds, so they take a few seconds to follow a change. Pauses are not counted, so right after a short one they still show the voice from before it. After a silence of more than 5 seconds they start over on the charts, but the meter still mixes in the earlier voice for about 5 seconds.
 - Size follows a voice made larger (darker) less than one made smaller (brighter), and a low voice may hardly read larger when you darken it.
 - Very low, creaky voice under 65 Hz is not charted.
+- With a lot of noise, or far from the mic, much of your talking may have no size. A voice with no pauses at all gives the app nothing to learn the room from, so its size is read as before.
 - A very quiet note held with no pauses can drop out after a few seconds.
 - A microphone with a sample rate under 10.5 kHz cannot show size, so the meter does not start.
 - A phone-quality Bluetooth headset can hide the range that size is read from, so the built-in mic or a wired one is better.

@@ -19,6 +19,7 @@ const TODAY = {
   PITCH_STEP_S: 0.025,
   RESONANCE_MIN_SAMPLE_RATE: 11000,
   METER_SHARES: { pitch: 40, resonance: 40, intonation: 10, weight: 10 } as Record<string, number>,
+  SIZE_ABOVE_ROOM_DB: 5,
 };
 const LATER = {
   SCORE_POINTS: {
@@ -37,6 +38,7 @@ const LATER = {
   PITCH_STEP_S: 0.01,
   RESONANCE_MIN_SAMPLE_RATE: 10500,
   METER_SHARES: { pitch: 45, resonance: 45, weight: 10 },
+  SIZE_ABOVE_ROOM_DB: 5,
 };
 const MEASURES: Measure[] = ['pitch', 'resonance', 'intonation', 'weight'];
 const VALUES = { pitch: 165, resonance: 1180, intonation: 3, weight: -23 };
@@ -132,6 +134,11 @@ describe('a clip recorded with other scales', () => {
     const previous = { ...LIVE.SCORE_POINTS, intonation: [[4, 0], [13, 100]], weight: [[-3, 0], [9, 100]] };
     const then = { ...LIVE, SCORE_POINTS: previous };
     expect(lookOf(then)).toEqual({ look: then, earlier: true });
+  });
+
+  it('is called earlier when size was read with the room in it', async () => {
+    const then = await app(TODAY);
+    expect(then.lookOf({ ...TODAY, SIZE_ABOVE_ROOM_DB: undefined }).earlier).toBe(true);
   });
 
   it('is called earlier when the meter was blended differently, or does not say how', async () => {
