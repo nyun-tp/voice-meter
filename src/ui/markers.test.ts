@@ -107,7 +107,7 @@ describe('chartY', () => {
   it.each([
     ['resonance', 955, 1280],
     ['intonation', 1, 13],
-    ['weight', -3, 18],
+    ['weight', 2, 18],
   ] as const)('runs %s linearly, feminine end up, with a margin', (measure, masculine, feminine) => {
     const margin = (feminine - masculine) * 0.15;
     expect([score(measure, masculine), score(measure, feminine)]).toEqual([0, 100]);
@@ -186,7 +186,7 @@ describe('liveValue', () => {
 });
 
 describe('fullness', () => {
-  // Resonance 1117.5 and weight 3 are both score 50; 955 and -3 are score 0, so positions 100.
+  // Resonance 1117.5 and weight 7 are both score 50; 955 and 2 are score 0, so positions 100.
   const both = (n: number, values: Partial<Frame> = {}): Frame[] =>
     Array.from({ length: n }, (_, i) => ({
       t: (i + 1) * PITCH_STEP_S,
@@ -194,14 +194,20 @@ describe('fullness', () => {
       pitch: 200,
       resonance: 1117.5,
       intonation: null,
-      weight: 3,
+      weight: 7,
       ...values,
     }));
   const at = (frames: Frame[]) => fullness(frames, frames[frames.length - 1]?.t ?? 0);
 
   it('places the dot by size and weight positions, 100 less each score', () => {
     expect(at(both(4, { resonance: 955 })).dot).toEqual({ size: 100, weight: 50 });
-    expect(at(both(4, { weight: -3 })).dot).toEqual({ size: 50, weight: 100 });
+    expect(at(both(4, { weight: 2 })).dot).toEqual({ size: 50, weight: 100 });
+  });
+
+  it('keeps a voice heavier than the scale at the edge of the map and inside the chart', () => {
+    for (const weight of [2, 1, -20]) expect(at(both(4, { weight })).dot).toEqual({ size: 50, weight: 100 });
+    expect(chartY('weight', 2, 130)).toBeCloseTo(115); // score 0, with the chart's margin under it
+    expect(chartY('weight', -20, 130)).toBe(130);
   });
 
   it.each(['resonance', 'weight'] as const)('has no dot and no trail without %s', (measure) => {

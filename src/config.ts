@@ -69,13 +69,14 @@ export const MEDIAN_MIN_VALUES_AFTER_FORGET = 20;
 export const INTONATION_WINDOW_S = 10; // of listening, pauses included
 
 // Scoring, from 0 (masculine) to 100 (feminine): [value, score] points by ascending value, flat past the ends.
-// The ends of intonation and weight are wide, so that normal talking does not read as flat and light voices do not sit
-// past the top; checked against 40 public audiobook readers.
+// The ends of intonation are wide, so that normal talking does not read as flat, and so is the light end of weight, so
+// that light voices do not sit past the top; both checked against 40 public audiobook readers. The rest of weight is by
+// choice: 2 dB is the heaviest it goes, under 5 dB reads heavy, 5 to 9 medium, and above that light.
 export const SCORE_POINTS = {
   pitch: [[85, 0], [145, 40], [175, 60], [235, 100]], // Hz
   resonance: [[955, 0], [1280, 100]], // formant spacing, Hz
   intonation: [[1, 0], [6, 60], [13, 100]], // semitones
-  weight: [[-3, 0], [3, 50], [18, 100]], // H1*-H2*, dB: heavy to light
+  weight: [[2, 0], [5, 40], [9, 60], [18, 100]], // H1*-H2*, dB: heavy to light
 };
 // Scores from the first to the second, both included, are androgynous.
 export const ANDROGYNOUS_SCORES = [40, 60];

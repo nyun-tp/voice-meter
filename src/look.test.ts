@@ -136,6 +136,17 @@ describe('a clip recorded with other scales', () => {
     expect(lookOf(then)).toEqual({ look: then, earlier: true });
   });
 
+  it('keeps its own vocal weight scale when saved before 2 dB became the heaviest', async () => {
+    vi.resetModules();
+    const { LIVE, lookOf } = await import('./look');
+    const { describe: words } = await import('./ui/words');
+    const then = { ...LIVE, SCORE_POINTS: { ...LIVE.SCORE_POINTS, weight: [[-3, 0], [3, 50], [18, 100]] } };
+    const { look, earlier } = lookOf(then);
+    expect(earlier).toBe(true);
+    expect(words('weight', 4, true, look)).toEqual(['4 dB', 'medium']);
+    expect(words('weight', 4, true)).toEqual(['4 dB', 'heavy']);
+  });
+
   it('is called earlier when size was read with the room in it', async () => {
     const then = await app(TODAY);
     expect(then.lookOf({ ...TODAY, SIZE_ABOVE_ROOM_DB: undefined }).earlier).toBe(true);

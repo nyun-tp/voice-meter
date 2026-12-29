@@ -3,14 +3,14 @@ import { Meter } from './meter';
 import type { Frame } from './types';
 
 // Scores: pitch 85/160/235 Hz = 0/50/100, resonance 955/1117.5/1280 = 0/50/100,
-// intonation 1/6/13 = 0/60/100, weight -3/3/18 = 0/50/100. Intonation is scored for its chart but has no share of the meter.
+// intonation 1/6/13 = 0/60/100, weight 2/7/18 = 0/50/100. Intonation is scored for its chart but has no share of the meter.
 const voiced = (values: Partial<Frame> = {}): Frame => ({
   t: 0,
   voiced: true,
   pitch: 160,
   resonance: 1117.5,
   intonation: 8.5,
-  weight: 3,
+  weight: 7,
   ...values,
 });
 const unvoiced: Frame = { t: 0, voiced: false, pitch: null, resonance: null, intonation: null, weight: null };
@@ -72,7 +72,7 @@ describe('Meter', () => {
   });
 
   it('blends pitch, resonance and weight 45/45/10', () => {
-    const meter = feed(new Meter(), 40, voiced({ pitch: 235, resonance: 955, intonation: 13, weight: -3 }));
+    const meter = feed(new Meter(), 40, voiced({ pitch: 235, resonance: 955, intonation: 13, weight: 2 }));
     expect(meter.read()).toEqual({
       status: 'live',
       position: 45,
@@ -86,7 +86,7 @@ describe('Meter', () => {
     ['resonance', { resonance: 1280 }, 45],
     ['weight', { weight: 18 }, 10],
   ])('gives %s its own share', (_measure, values, expected) => {
-    const low = { pitch: 85, resonance: 955, intonation: 1, weight: -3 };
+    const low = { pitch: 85, resonance: 955, intonation: 1, weight: 2 };
     expect(feed(new Meter(), 40, voiced({ ...low, ...values })).read().position).toBe(expected);
   });
 
@@ -128,9 +128,9 @@ describe('Meter', () => {
 
   it('averages pitch, resonance and weight over the last 120 voiced frames', () => {
     const meter = feed(new Meter(), 60, voiced({ pitch: 235, resonance: 1280, weight: 18 }));
-    feed(meter, 60, voiced({ pitch: 85, resonance: 955, weight: -3 }));
+    feed(meter, 60, voiced({ pitch: 85, resonance: 955, weight: 2 }));
     feed(meter, 30, unvoiced);
-    feed(meter, 1, voiced({ pitch: 85, resonance: 955, weight: -3 }));
+    feed(meter, 1, voiced({ pitch: 85, resonance: 955, weight: 2 }));
     const { markers } = meter.read(); // 59 high, 61 low
     for (const measure of ['pitch', 'resonance', 'weight'] as const) expect(markers[measure]).toBeCloseTo(5900 / 120);
   });

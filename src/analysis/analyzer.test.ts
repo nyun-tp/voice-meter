@@ -170,7 +170,7 @@ describe('Analyzer', () => {
     }
     const spread = (values: number[]): number => Math.max(...values) - Math.min(...values);
     expect(spread(settled.map((f) => f.resonance!))).toBeLessThan(11); // 3 points
-    expect(spread(settled.map((f) => f.weight!))).toBeLessThan(0.6); // 5 points
+    expect(spread(settled.map((f) => f.weight!))).toBeLessThan(0.6); // dB
     expect(Math.max(...settled.map((f) => f.intonation!))).toBeLessThan(0.5);
   });
 

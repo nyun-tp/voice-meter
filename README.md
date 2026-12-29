@@ -35,6 +35,8 @@ Size is measured from resonance, the spacing of the voice's formants: wider spac
 
 The upper two formants it needs are faint in a light or quiet voice and can sink under the room's own noise, where they would give the room's size instead of yours. So size is read only while the voice stands clear of the room around both, as learned from the gaps between your words. If your voice drops under the room, the last size it could read stays on screen for about 2 more seconds of talking. After about a second and a half of voice with no size, the app says so: move closer to the mic or find a quieter room. The message stays through pauses of less than 5 seconds.
 
+Vocal weight reads heavy under 5 dB, medium from 5 to 9 dB and light above that. The scale runs from 2 dB, its heaviest, to 18 dB; voices heavier than that end of the scale sit at its edge, as voices lighter than the other do.
+
 The meter blends pitch (45%), size (45%) and vocal weight (10%). While size cannot be read, it fades and holds still until size is back. Intonation has its own chart but is not counted on the meter, because in our tests it did not tell voices labelled female from voices labelled male.
 
 The readings are estimates of how a voice sounds at this moment, from a few measurements. They are not a verdict on anyone's voice or gender, and not a goal to reach. Listeners weigh more than these four things.

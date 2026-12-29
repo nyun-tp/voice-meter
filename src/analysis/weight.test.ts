@@ -53,7 +53,7 @@ describe('h1h2', () => {
   ])('at %i Hz, %s: a breathy source reads lighter and a pressed one heavier', (f0, vowel) => {
     const voice = { f0, formants: VOWELS[vowel] };
     const middle = weight(voice);
-    expect(weight({ ...voice, ...BREATHY }) - middle).toBeGreaterThan(4); // 33 points
+    expect(weight({ ...voice, ...BREATHY }) - middle).toBeGreaterThan(4);
     expect(middle - weight({ ...voice, ...PRESSED })).toBeGreaterThan(4);
   });
 
@@ -69,7 +69,7 @@ describe('h1h2', () => {
     expect(Math.max(...byVowel) - Math.min(...byVowel)).toBeLessThan(source / 3);
   });
 
-    it('a treble tilt of 3 dB per octave typically moves it under 2 points, and at most 5', () => {
+    it('a treble tilt of 3 dB per octave typically moves it under 0.24 dB, and at most 0.6', () => {
     const moves = PITCHES.flatMap((f0) =>
       read(f0).flatMap((formants) => {
         const flat = weight({ f0, formants });
