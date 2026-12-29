@@ -1,6 +1,6 @@
 // The dev server's copy of each clip in assets/, run against a real server in a temporary folder.
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { request as secureRequest } from 'node:https';
 import type { AddressInfo } from 'node:net';
@@ -167,6 +167,34 @@ describe('the dev server', () => {
     expect(held()).toEqual([]);
   });
 
+  it('takes a .wav only after its .json', async () => {
+    expect(await put(`${NAME}.wav`, {}, 'sound')).toBe(409);
+    expect(held()).toEqual([]);
+  });
+
+  it('refuses a .json recorded at another time than the request says', async () => {
+    expect(await put(`${NAME}.json`, {}, JSON.stringify({ recordedAt: new Date(AT + 1).toISOString() }))).toBe(400);
+    expect(held()).toEqual([]);
+  });
+
+  it('writes through a temporary file, replacing the old one instead of writing into it', async () => {
+    await saveToAssets(clip());
+    const other = join(root, 'other-name');
+    linkSync(assets(`${NAME}.wav`), other); // the same file under a second name
+    await saveToAssets(clip({}, 9));
+    expect(readFileSync(assets(`${NAME}.wav`))[0]).toBe(9);
+    expect(readFileSync(other)[0]).toBe(1);
+    expect(held()).toEqual([`${NAME}.json`, `${NAME}.wav`]); // and no temporary file stays
+  });
+
+  it('deletes the .json last, so that a half-done delete can be tried again', async () => {
+    await saveToAssets(clip());
+    rmSync(assets(`${NAME}.wav`));
+    mkdirSync(assets(`${NAME}.wav`)); // a .wav that cannot be removed
+    await expect(removeFromAssets(details())).rejects.toThrow();
+    expect(held()).toContain(`${NAME}.json`);
+  });
+
   it('refuses other websites', async () => {
     await saveToAssets(clip());
     const { port } = new URL(origin);
@@ -326,6 +354,7 @@ describe('the dev server', () => {
 it.each<[string, InlineConfig]>([
   ['phone mode', { mode: 'phone', server: { host: '127.0.0.1' } }],
   ['a server open to the network', { server: { host: true } }],
+  ['a server started with --host 0.0.0.0', { server: { host: '0.0.0.0' } }],
 ])('is off in %s', async (_, config) => {
   await start(config);
   if (config.mode === 'phone') origin = origin.replace('http:', 'https:');
