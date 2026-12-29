@@ -25,7 +25,7 @@ Safari can erase a site's data after about a week without a visit, so use Save f
 
 ### Clips on your own computer
 
-Under `npm run dev`, each clip is also saved by itself to `assets/` in the project folder, as the same WAV and JSON that Save file makes (a second clip begun in the same second gets `-2`). A changed note rewrites the JSON, and clips already in the browser are saved when the page loads. **Deleting a clip in the app deletes its two files.** Git ignores `assets/`; these are voice recordings, so keep it that way.
+Under `npm run dev`, each clip is also saved by itself to `assets/` in the project folder, as the same WAV and JSON that Save file makes (a second clip begun in the same second gets `-2`). A changed note rewrites the JSON. When the page loads, clips missing from `assets/` are saved and the others' JSON is rewritten. **Deleting a clip in the app deletes its two files.** If the dev server is stopped at that moment they stay, and the app names them so you can remove them by hand (of two from the same second, `recordedAt` in the JSON says which is which). Git ignores `assets/`, which also holds its own `.gitignore` for branches that lack that rule; these are voice recordings, so keep it that way.
 
 The published page and builds do none of this, and neither does `npm run phone` or a dev server opened to the network with `--host`.
 
