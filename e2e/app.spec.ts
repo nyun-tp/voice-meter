@@ -133,7 +133,12 @@ for (const [voice, region, where, left, top] of [
       watch(page, errors);
       await listen(page);
       await expect(map(page).locator('.title p')).toHaveText(new RegExp(`^${region}-`), { timeout: 8000 });
+      await expect(word(page)).toHaveText(/^(Feminine|Androgynous|Masculine)$/);
       await button(page, 'Stop').click();
+      // These voices sit in the map's andro area and the meter says otherwise; the word follows the meter.
+      const zone = await word(page).innerText();
+      expect(zone).not.toBe('Androgynous');
+      await expect(map(page).locator('.title p')).toHaveText(`${region}-${zone === 'Feminine' ? 'fem' : 'masc'}`);
       const at = await heartAt(page);
       // Well to one side of the middle, so that a heart merely near it does not pass.
       expect(left ? at.across : 1 - at.across, `across ${at.across}`).toBeLessThan(0.35);

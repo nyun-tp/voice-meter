@@ -2,8 +2,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { flushSync } from 'react-dom';
 import { FONT_WAIT_MS, PRESS_DEBOUNCE_MS, TEXT_REFRESH_MS } from '../config';
 import { LIVE, lookOf, type Look } from '../look';
-import { regionOf, zoneOf } from '../scoring';
-import type { Frame, Measure, MeterReading, MicError, StopReason } from '../types';
+import { fullnessOf, zoneOf } from '../scoring';
+import type { Frame, Measure, MeterReading, MicError, StopReason, Zone } from '../types';
 import type { Probe } from './debug';
 import { Clips, EARLIER, minutes } from './Clips';
 import { drawChart, drawMap, drawMeter, FONT_FAMILY, METER_HEIGHT } from './draw';
@@ -152,12 +152,15 @@ function Chart({ measure, small = false, frames, look, ...canvas }: Drawing & { 
   );
 }
 
-function FullnessMap({ frames, look, ...canvas }: Drawing) {
+const SHORT_ZONE: Record<Zone, string> = { masculine: 'masc', androgynous: 'andro', feminine: 'fem' };
+
+/** `zone` is the meter's, so that this word agrees with the meter's; the dot says only how full the voice is. */
+function FullnessMap({ frames, look, zone, ...canvas }: Drawing & { zone: Zone | null }) {
   const id = useId();
   // The same place the map's dot is.
   const { dot } = fullness(frames, frames[frames.length - 1]?.t ?? 0, look);
-  const region = dot && regionOf(dot.size, dot.weight, look);
-  const text = region ? region[0].toUpperCase() + region.slice(1) : 'no reading';
+  const full = dot && fullnessOf(dot.size, dot.weight);
+  const text = full ? (zone ? `${full}-${SHORT_ZONE[zone]}` : full) : 'no reading';
   return (
     <section className="panel map" aria-labelledby={id}>
       <div className="title">
@@ -382,7 +385,7 @@ export function App() {
         <main ref={charts} className={`charts ${view}`} aria-label="Charts" tabIndex={scrolls ? 0 : undefined}>
           {view === 'fullness' ? (
             <>
-              <FullnessMap {...drawing} />
+              <FullnessMap {...drawing} zone={zone} />
               {chart('pitch')}
               {chart('intonation')}
             </>

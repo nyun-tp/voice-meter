@@ -32,14 +32,8 @@ export function subRange(hz: number, look: Look = LIVE): 'bass' | keyof typeof S
   return hz < baritone ? 'bass' : hz < tenor ? 'baritone' : hz < alto ? 'tenor' : hz < soprano ? 'alto' : 'soprano';
 }
 
-export type Region = `${'full' | 'overfull' | 'underfull'}-${'fem' | 'andro' | 'masc'}`;
-
-/** The fullness map's region at a size and weight position, each 0 (small, light) to 100 (large, heavy). */
-export function regionOf(size: number, weight: number, look: Look = LIVE): Region {
-  const [from, to] = look.ANDROGYNOUS_SCORES;
-  // Positions run opposite to scores, so the borders are mirrored.
-  const along = (size + weight) / 2;
+/** How full a voice is at a size and weight position on the map, each 0 (small, light) to 100 (large, heavy). */
+export function fullnessOf(size: number, weight: number): 'Full' | 'Overfull' | 'Underfull' {
   const off = weight - size;
-  const fullness = off > FULLNESS_OFF ? 'overfull' : off < -FULLNESS_OFF ? 'underfull' : 'full';
-  return `${fullness}-${along < 100 - to ? 'fem' : along > 100 - from ? 'masc' : 'andro'}`;
+  return off > FULLNESS_OFF ? 'Overfull' : off < -FULLNESS_OFF ? 'Underfull' : 'Full';
 }

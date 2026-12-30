@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LIVE } from './look';
-import { regionOf, score, subRange, valueAt, zoneOf } from './scoring';
+import { fullnessOf, score, subRange, valueAt, zoneOf } from './scoring';
 import { describe as inWords } from './ui/words';
 
 describe('score', () => {
@@ -54,26 +53,17 @@ describe('valueAt', () => {
   });
 });
 
-describe('regionOf', () => {
+describe('fullnessOf', () => {
   it.each([
-    [22, 25, 'full-fem'], [50, 50, 'full-andro'], [77, 77, 'full-masc'],
-    [20, 77, 'overfull-andro'], [77, 20, 'underfull-andro'],
-    [10, 50, 'overfull-fem'], [48, 92, 'overfull-masc'],
-    [50, 10, 'underfull-fem'], [90, 50, 'underfull-masc'],
-  ] as const)('size %d, weight %d is %s', (size, weight, region) => {
-    expect(regionOf(size, weight)).toBe(region);
+    [22, 25, 'Full'], [50, 50, 'Full'], [77, 77, 'Full'],
+    [20, 77, 'Overfull'], [10, 50, 'Overfull'], [48, 92, 'Overfull'],
+    [77, 20, 'Underfull'], [50, 10, 'Underfull'], [90, 50, 'Underfull'],
+  ] as const)('size %d, weight %d is %s', (size, weight, word) => {
+    expect(fullnessOf(size, weight)).toBe(word);
   });
 
-  it('keeps both androgynous borders andro, and both diagonal borders full', () => {
-    const along = (at: number) => regionOf(at, at);
-    expect([39.9, 40, 60, 60.1].map(along)).toEqual(['full-fem', 'full-andro', 'full-andro', 'full-masc']);
-    const off = (by: number) => regionOf(50 - by / 2, 50 + by / 2);
-    expect([20.2, 20, -20, -20.2].map(off)).toEqual(['overfull-andro', 'full-andro', 'full-andro', 'underfull-andro']);
-  });
-
-  it('takes its borders from the androgynous scores, mirrored', () => {
-    // Scores 30 to 55 are positions 45 to 70.
-    const look = { ...LIVE, ANDROGYNOUS_SCORES: [30, 55] };
-    expect([44, 45, 70, 71].map((at) => regionOf(at, at, look))).toEqual(['full-fem', 'full-andro', 'full-andro', 'full-masc']);
+  it('keeps both diagonal borders full', () => {
+    const off = (by: number) => fullnessOf(50 - by / 2, 50 + by / 2);
+    expect([20.2, 20, -20, -20.2].map(off)).toEqual(['Overfull', 'Full', 'Full', 'Underfull']);
   });
 });

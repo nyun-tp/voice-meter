@@ -781,9 +781,13 @@ const OTHER = {
 };
 
 /** Puts a clip with these stored scales straight into the database, then loads the page afresh. */
-async function plant(page: Page, stored: unknown, changed: { weight?: null } = {}): Promise<void> {
+async function plant(
+  page: Page,
+  stored: unknown,
+  changed: { resonance?: number; weight?: number | null } = {},
+  reading: object = { status: 'live', position: 80, zone: 'feminine', markers: { pitch: 80, resonance: 80 } },
+): Promise<void> {
   const values = { pitch: 200, resonance: 1180, intonation: 3, weight: -23, ...changed };
-  const reading = { status: 'live', position: 80, zone: 'feminine', markers: { pitch: 80, resonance: 80 } };
   const frames = Array.from({ length: 80 }, (_, i) => ({ t: 0.025 * (i + 1), voiced: true, ...values }));
   const details = {
     id: 'planted',
@@ -893,10 +897,25 @@ test('a clip replays in the Fullness view, placed by its own scales', async ({ p
   await clips(page).click();
   await button(dialog(page), 'Play').click();
   await expect(button(page, 'Play')).toBeVisible({ timeout: 8000 });
-  // By the live scales the same clip would be Overfull-masc.
-  await expect(page.getByRole('img', { name: /^Fullness map:/ })).toHaveAccessibleName('Fullness map: Full-masc');
-  await expect(page.getByRole('region', { name: 'Fullness estimate' })).toContainText('Full-masc');
+  // Full by the clip's own scales; by the live ones it would be Overfull. Fem is the clip's own meter reading.
+  await expect(page.getByRole('img', { name: /^Fullness map:/ })).toHaveAccessibleName('Fullness map: Full-fem');
+  await expect(page.getByRole('region', { name: 'Fullness estimate' })).toContainText('Full-fem');
 });
+
+for (const [when, reading, expected] of [
+  // Size 1092.5 and weight 7 put the dot in the middle of the map, which is its andro area.
+  ["takes fem from the meter, though the dot is in the map's andro area", undefined, 'Full-fem'],
+  ['is the fullness alone while the meter is waiting', { status: 'waiting', position: null, zone: null, markers: {} }, 'Full'],
+] as const) {
+  test(`the word above the map ${when}`, async ({ page }) => {
+    await plant(page, config, { resonance: 1092.5, weight: 7 }, reading);
+    await clips(page).click();
+    await button(dialog(page), 'Play').click();
+    await expect(button(page, 'Play')).toBeVisible({ timeout: 8000 });
+    await expect(page.getByRole('img', { name: /^Fullness map:/ })).toHaveAccessibleName(`Fullness map: ${expected}`);
+    await expect(page.getByRole('region', { name: 'Fullness estimate' }).locator('.title p')).toHaveText(expected);
+  });
+}
 
 // Recorded by the build of commit 673d100, whose weight was a band balance: lower was lighter.
 test('a real clip from an earlier version looks as it did, beside a new one', async ({ page }) => {

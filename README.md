@@ -4,7 +4,7 @@ A web page that listens to your voice and shows, live, its pitch, size (resonanc
 
 ## Views
 
-- **Fullness** (the default): a square map of vocal size, small to large, against vocal weight, light to heavy, with a heart where your voice is now and a trail of the last 3 seconds. Under it are pitch and intonation. The diagonal is "full voice"; a voice heavier than its size is called overfull and a lighter one underfull. The names describe where a voice is, and none of them is a goal.
+- **Fullness** (the default): a square map of vocal size, small to large, against vocal weight, light to heavy, with a heart where your voice is now and a trail of the last 3 seconds. Under it are pitch and intonation. The diagonal is "full voice"; a voice heavier than its size is called overfull and a lighter one underfull. In the word above the map, fem, andro or masc is the meter's reading, so the heart can be in a part of the map with another name. The names describe where a voice is, and none of them is a goal.
 - **Even** and **Pitch focus**: a line chart for each of the four measures.
 
 The map is this app's own drawing of the idea of the Fullness Chart by Clover Grigsby and Zheanna Erose (design by Altamira, adapted from Grigsby's "UFO-FAM" chart).
