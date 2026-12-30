@@ -1,0 +1,9 @@
+/* The ?size trial's two panels: side by side, stacked on a phone. */
+.charts.trial { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: minmax(min-content, 1fr) auto; }
+.trial .plot { flex: 1; min-height: 140px; }
+.trial .instead { flex: 1; display: grid; place-content: center; min-height: 140px; font-size: 13px; text-align: center; }
+.trial .caption { grid-column: 1 / -1; font-size: 12px; color: var(--textSecondary); text-align: center; text-wrap: balance; }
+@media (max-width: 599px) {
+  .charts.trial { display: flex; flex-direction: column; }
+  .trial .plot, .trial .instead { flex: none; height: 140px; }
+}

@@ -3,6 +3,8 @@ import { flushSync } from 'react-dom';
 import { FONT_WAIT_MS, PRESS_DEBOUNCE_MS, TEXT_REFRESH_MS } from '../config';
 import { LIVE, lookOf, type Look } from '../look';
 import { fullnessOf, zoneOf } from '../scoring';
+import { SIZE_TRIAL } from '../trial/session';
+import { SizePanels } from '../trial/SizeTrial';
 import type { Frame, Measure, MeterReading, MicError, StopReason, Zone } from '../types';
 import type { Probe } from './debug';
 import { Clips, EARLIER, minutes } from './Clips';
@@ -63,7 +65,7 @@ function useCanvasFont(): boolean {
 type Draw = (ctx: CanvasRenderingContext2D, width: number, height: number) => void;
 
 /** A canvas filling its box, sharp on any screen; it redraws every frame only while `live`, and once when `source` changes. */
-function Canvas(props: { draw: Draw; live: boolean; state: AppState['kind']; ready: boolean; source: Frame[]; label: string }) {
+export function Canvas(props: { draw: Draw; live: boolean; state: AppState['kind']; ready: boolean; source: Frame[]; label: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const draw = useRef(props.draw);
   draw.current = props.draw;
@@ -108,7 +110,7 @@ function Canvas(props: { draw: Draw; live: boolean; state: AppState['kind']; rea
   return <canvas ref={ref} role="img" aria-label={props.label} />;
 }
 
-interface Drawing {
+export interface Drawing {
   frames: Frame[];
   live: boolean;
   state: AppState['kind'];
@@ -292,13 +294,15 @@ export function App() {
       <div className="app">
         <header>
           <h1>voice meter</h1>
-          <div className="switch" role="group" aria-label="View">
-            {VIEWS.map(([id, label]) => (
-              <button key={id} type="button" aria-pressed={view === id} onClick={() => choose(id)}>
-                {label}
-              </button>
-            ))}
-          </div>
+          {!SIZE_TRIAL && (
+            <div className="switch" role="group" aria-label="View">
+              {VIEWS.map(([id, label]) => (
+                <button key={id} type="button" aria-pressed={view === id} onClick={() => choose(id)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
           <button
             ref={startButton}
             type="button"
@@ -399,8 +403,15 @@ export function App() {
             />
           </div>
         </section>
-        <main ref={charts} className={`charts ${view}`} aria-label="Charts" tabIndex={scrolls ? 0 : undefined}>
-          {view === 'fullness' ? (
+        <main
+          ref={charts}
+          className={`charts ${SIZE_TRIAL ? 'trial' : view}`}
+          aria-label="Charts"
+          tabIndex={scrolls ? 0 : undefined}
+        >
+          {SIZE_TRIAL ? (
+            <SizePanels {...drawing} replayed={Boolean(replayed)} />
+          ) : view === 'fullness' ? (
             <>
               <FullnessMap {...drawing} reading={reading} />
               {chart('pitch')}

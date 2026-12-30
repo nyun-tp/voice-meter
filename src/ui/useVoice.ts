@@ -4,6 +4,8 @@ import { Mic, MicFailure } from '../audio/mic';
 import { Recording, type Clip, type Rates } from '../clips/recording';
 import { CHART_SECONDS, RESONANCE_MIN_SAMPLE_RATE } from '../config';
 import { Meter } from '../meter';
+import { heard, SIZE_TRIAL } from '../trial/session';
+import type { FromTrial } from '../trial/sizeWorker';
 import type { Frame, FromWorker, MeterReading, MicError, StopReason, ToWorker } from '../types';
 import { DEBUG, Probe } from './debug';
 
@@ -83,6 +85,7 @@ export function useVoice(onRecorded: (build: () => Clip | null) => void) {
     session.current = run;
     frames.current = [];
     meter.reset();
+    heard.reset();
     reading.current = meter.read();
     probe?.started();
 
@@ -91,7 +94,10 @@ export function useVoice(onRecorded: (build: () => Clip | null) => void) {
     try {
       // First, while still inside the tap: iOS only starts audio there.
       opening = mic.start();
-      worker = new Worker(new URL('../analysis/worker.ts', import.meta.url), { type: 'module' });
+      // At ?size a trial worker gives the same frames and a second reading of size.
+      worker = SIZE_TRIAL
+        ? new Worker(new URL('../trial/sizeWorker.ts', import.meta.url), { type: 'module' })
+        : new Worker(new URL('../analysis/worker.ts', import.meta.url), { type: 'module' });
     } catch (error) {
       fail(error);
       return;
@@ -109,8 +115,9 @@ export function useVoice(onRecorded: (build: () => Clip | null) => void) {
     // A worker that cannot load reports no message.
     worker.onerror = (event) => fail(event.message || 'the worker failed to load');
     worker.onmessageerror = () => fail('the worker sent something unreadable');
-    worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
+    worker.onmessage = ({ data }: MessageEvent<FromWorker | FromTrial>) => {
       if (session.current !== run) return;
+      if (data.type === 'size') return heard.take(data);
       for (const frame of data.frames) {
         frames.current.push(frame);
         meter.push(frame);

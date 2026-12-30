@@ -52,7 +52,7 @@ const MARKER_NAMES: Record<Measure, string> = {
   weight: 'Weight',
 };
 
-function begin(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+export function begin(ctx: CanvasRenderingContext2D, w: number, h: number): void {
   ctx.save();
   ctx.clearRect(0, 0, w, h);
   ctx.font = `700 ${TEXT_PX}px ${FONT_FAMILY}`;
@@ -62,7 +62,7 @@ function begin(ctx: CanvasRenderingContext2D, w: number, h: number): void {
   ctx.setLineDash([]);
 }
 
-function heart(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+export function heart(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
   ctx.beginPath();
   ctx.moveTo(x, y + r);
   ctx.bezierCurveTo(x - r * 1.7, y - r * 0.1, x - r * 0.9, y - r * 1.25, x, y - r * 0.45);
