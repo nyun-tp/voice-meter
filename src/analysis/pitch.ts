@@ -19,6 +19,10 @@ import {
 // The two biquad Q values that make a 4th-order Butterworth filter.
 const BUTTERWORTH_Q = [0.5412, 1.3066];
 
+/** Whether a window at `level` dBFS is loud enough to be voice: over the automatic line, or at or over a set one. */
+export const loudEnough = (level: number, gate: number | null, auto: number): boolean =>
+  gate === null ? level > auto : level >= gate;
+
 export class PitchTracker {
   readonly windowSize: number;
   private readonly sampleRate: number;
@@ -28,6 +32,12 @@ export class PitchTracker {
   private readonly levels = new Float64Array(Math.round(FLOOR_HISTORY_S / PITCH_STEP_S));
   private reads = Math.round(FLOOR_START_S / PITCH_STEP_S);
   private readonly filtered: Float32Array;
+  /** The user's line in dBFS, which replaces the automatic one; null is automatic. */
+  gate: number | null = null;
+  // Of the newest window: its level and the automatic line for it, in dBFS,
+  level = FLOOR_MIN_DBFS;
+  auto = FLOOR_START_DBFS + SPEECH_ABOVE_FLOOR_DB;
+  hushed = false; // and whether it had a clear pitch but was under the user's line
 
   constructor(sampleRate: number) {
     this.sampleRate = sampleRate;
@@ -39,16 +49,25 @@ export class PitchTracker {
 
   /** Pitch in Hz of a `windowSize` window, or null when it is not speech. */
   read(window: Float32Array): number | null {
+    this.hushed = false;
     let squares = 0;
     for (const v of window) squares += v * v;
     // Digital zeros (some microphones send them at start-up) and NaN say nothing about the room.
-    if (!(squares > 0)) return null;
+    if (!(squares > 0)) {
+      this.level = FLOOR_MIN_DBFS;
+      return null;
+    }
     const level = 10 * Math.log10(squares / window.length);
-    const floor = this.floor();
+    this.level = level;
+    this.auto = this.floor() + SPEECH_ABOVE_FLOOR_DB;
     this.levels[this.reads++ % this.levels.length] = Math.max(level, FLOOR_MIN_DBFS);
-    if (!(level > floor + SPEECH_ABOVE_FLOOR_DB)) return null;
+    const loud = loudEnough(level, this.gate, this.auto);
+    // Under a set line the pitch is still looked for: quiet talking must not be taken for the room.
+    if (!loud && this.gate === null) return null;
     const [hz, clarity] = this.detector.findPitch(this.lowpass(window), this.sampleRate);
-    return clarity >= PITCH_MIN_CLARITY && hz >= PITCH_MIN_HZ && hz <= PITCH_MAX_HZ ? hz : null;
+    if (!(clarity >= PITCH_MIN_CLARITY && hz >= PITCH_MIN_HZ && hz <= PITCH_MAX_HZ)) return null;
+    this.hushed = !loud;
+    return loud ? hz : null;
   }
 
   // Starts from rest on every window, so a read does not depend on the one before.

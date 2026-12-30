@@ -38,4 +38,25 @@ describe('analysis worker', () => {
     expect(times()).toHaveLength(2);
     expect(times()[1][0]).toBe(0.025);
   });
+
+  it('takes a mic level line, and sends the level and the automatic line with the frames', async () => {
+    const scope = { postMessage: vi.fn<(m: FromWorker) => void>(), onmessage: null as null | ((e: { data: ToWorker }) => void) };
+    vi.stubGlobal('self', scope);
+    vi.resetModules();
+    await import('./worker');
+    const send = (data: ToWorker) => scope.onmessage!({ data });
+    const samples = () => send({ type: 'samples', samples: synthVoice({ f0: 200, formants: tube(1090), seconds: 1, sampleRate: 48000 }) });
+    send({ type: 'start', sampleRate: 48000, micSampleRate: 48000 });
+    send({ type: 'gate', db: 0 });
+    samples();
+    send({ type: 'gate', db: null });
+    samples();
+    const [under, auto] = scope.postMessage.mock.calls.map(([m]) => m);
+    expect(under.frames.some((f) => f.voiced)).toBe(false);
+    expect(auto.frames.some((f) => f.voiced)).toBe(true);
+    expect(under.level).toBeGreaterThan(-30);
+    expect(under.level).toBeLessThan(0);
+    expect(under.auto).toBeGreaterThanOrEqual(-70);
+    expect(under.auto).toBeLessThanOrEqual(-40);
+  });
 });

@@ -8,6 +8,13 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
     analyzer = new Analyzer(data.sampleRate, data.micSampleRate);
     return;
   }
+  if (data.type === 'gate') {
+    if (analyzer) analyzer.gate = data.db;
+    return;
+  }
   const frames = analyzer?.push(data.samples);
-  if (frames?.length) self.postMessage({ type: 'frames', frames } satisfies FromWorker);
+  if (frames?.length) {
+    const { level, auto } = analyzer!;
+    self.postMessage({ type: 'frames', frames, level, auto } satisfies FromWorker);
+  }
 };

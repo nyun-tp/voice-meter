@@ -166,7 +166,7 @@ describe('position, 0 small to 100 large', () => {
 });
 
 describe('trial worker', () => {
-  async function run(path: string, sampleRate: number) {
+  async function run(path: string, sampleRate: number, gate?: number) {
     const scope = { postMessage: vi.fn<(m: any) => void>(), onmessage: null as null | ((e: { data: any }) => void) };
     vi.stubGlobal('self', scope);
     vi.resetModules();
@@ -174,16 +174,28 @@ describe('trial worker', () => {
     const voice = synthVoice({ f0: 200, formants: tube(1090), seconds: 2, sampleRate, glideSemitones: 2 });
     const send = (data: unknown) => scope.onmessage!({ data });
     send({ type: 'start', sampleRate, micSampleRate: sampleRate } satisfies ToWorker);
+    if (gate !== undefined) send({ type: 'gate', db: gate });
     const half = voice.length >> 1;
     send({ type: 'samples', samples: voice.slice(0, half) }); // before the weights have arrived
     await new Promise((done) => setTimeout(done, 50));
     send({ type: 'samples', samples: voice.slice(half) });
     const posted = scope.postMessage.mock.calls.map(([m]) => m);
     return {
+      levels: (posted as FromWorker[]).filter((m) => m.type === 'frames').map(({ level, auto }) => [level, auto]),
       frames: (posted as FromWorker[]).filter((m) => m.type === 'frames').flatMap((m) => m.frames),
       sizes: posted.filter((m) => m.type === 'size'),
     };
   }
+
+  it('takes a mic level line as the normal worker does', async () => {
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response(blank())));
+    const normal = await run('../analysis/worker.ts', 48000, 0);
+    const trial = await run('./sizeWorker.ts', 48000, 0);
+    expect(trial.frames.some((f) => f.voiced)).toBe(false);
+    expect(trial.frames).toStrictEqual(normal.frames);
+    expect(trial.levels).toStrictEqual(normal.levels);
+    expect(trial.sizes.flatMap((m) => m.points).every((p) => p.resonance === null)).toBe(true);
+  });
 
   for (const [name, respond] of [
     ['with weights', () => Promise.resolve(new Response(blank()))],

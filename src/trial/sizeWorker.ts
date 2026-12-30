@@ -39,8 +39,13 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
     return;
   }
   if (!analyzer) return;
+  if (data.type === 'gate') {
+    analyzer.gate = data.db;
+    return;
+  }
   const frames = analyzer.push(data.samples);
-  if (frames.length) self.postMessage({ type: 'frames', frames } satisfies FromWorker);
+  const { level, auto } = analyzer;
+  if (frames.length) self.postMessage({ type: 'frames', frames, level, auto } satisfies FromWorker);
   if (trial) read(data.samples, frames);
   else if (!missing) early.push({ samples: data.samples, frames });
 };

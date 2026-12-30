@@ -18,5 +18,9 @@ export interface MeterReading {
   zone: Zone | null;
   markers: Partial<Record<Measure, number>>; // only measures that are ready
 }
-export type ToWorker = { type: 'start'; sampleRate: number; micSampleRate: number } | { type: 'samples'; samples: Float32Array };
-export type FromWorker = { type: 'frames'; frames: Frame[] };
+export type ToWorker =
+  | { type: 'start'; sampleRate: number; micSampleRate: number }
+  | { type: 'samples'; samples: Float32Array }
+  | { type: 'gate'; db: number | null }; // null is automatic
+// `level` is the newest window's, in dBFS, as the speech gate judged it; `auto` the automatic threshold for it.
+export type FromWorker = { type: 'frames'; frames: Frame[]; level: number; auto: number };

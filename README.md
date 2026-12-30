@@ -6,6 +6,7 @@ A web page that listens to your voice and shows, live, its pitch, size (resonanc
 
 - **Fullness** (the default): a square grid of nine areas, with a heart where your voice is now and a trail of the last 3 seconds. Left to right is the meter's reading, masculine to feminine, which blends pitch, size and vocal weight. Up and down is vocal weight against size: heavy for its size (overfull) at the top, light for its size (underfull) at the bottom, full in the middle. The area under the heart is the word above the map, and size and weight are printed under it. The names describe where a voice is, and none of them is a goal. Under the map are pitch and intonation.
 - **Even** and **Pitch focus**: a line chart for each of the four measures.
+- **Mic level**, under the meter while listening: a live bar of how loud the mic is, with a line you can drag. Sound quieter than the line is ignored, which keeps out background noise between your words; it does not remove noise from under your voice. On **Automatic** the app sets the line itself.
 
 The map is this app's own adaptation of the idea of the Fullness Chart by Clover Grigsby and Zheanna Erose (design by Altamira, adapted from Grigsby's "UFO-FAM" chart). It differs from the original, which sets size against weight.
 

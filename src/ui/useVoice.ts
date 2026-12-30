@@ -8,6 +8,8 @@ import { heard, SIZE_TRIAL } from '../trial/session';
 import type { FromTrial } from '../trial/sizeWorker';
 import type { Frame, FromWorker, MeterReading, MicError, StopReason, ToWorker } from '../types';
 import { DEBUG, Probe } from './debug';
+import { loadGate, saveGate } from './gate';
+import type { Heard } from './MicLevel';
 
 export type AppState =
   | { kind: 'idle' }
@@ -34,6 +36,9 @@ export function useVoice(onRecorded: (build: () => Clip | null) => void) {
   const frames = useRef<Frame[]>([]); // last CHART_SECONDS
   const reading = useRef<MeterReading>(meter.read());
   const session = useRef<Session | null>(null);
+  const [gate, setGate] = useState(loadGate); // the mic level line; null is automatic
+  const gateNow = useRef(gate);
+  const level = useRef<Heard | null>(null); // the newest, for the level bar
   const [recording, setRecording] = useState(false);
 
   const finishRecording = (run = session.current): void => {
@@ -86,6 +91,7 @@ export function useVoice(onRecorded: (build: () => Clip | null) => void) {
     frames.current = [];
     meter.reset();
     heard.reset();
+    level.current = null;
     reading.current = meter.read();
     probe?.started();
 
@@ -118,6 +124,7 @@ export function useVoice(onRecorded: (build: () => Clip | null) => void) {
     worker.onmessage = ({ data }: MessageEvent<FromWorker | FromTrial>) => {
       if (session.current !== run) return;
       if (data.type === 'size') return heard.take(data);
+      level.current = { level: data.level, auto: data.auto };
       for (const frame of data.frames) {
         frames.current.push(frame);
         meter.push(frame);
@@ -134,6 +141,7 @@ export function useVoice(onRecorded: (build: () => Clip | null) => void) {
       // A headset can deliver far less than the context's rate.
       const micSampleRate = settings.sampleRate ? Math.min(sampleRate, settings.sampleRate) : sampleRate;
       worker.postMessage({ type: 'start', sampleRate, micSampleRate } satisfies ToWorker);
+      worker.postMessage({ type: 'gate', db: gateNow.current } satisfies ToWorker);
       run.rates = { sampleRate, micSampleRate };
       setLowQuality(micSampleRate < RESONANCE_MIN_SAMPLE_RATE);
       probe?.opened(info);
@@ -142,6 +150,14 @@ export function useVoice(onRecorded: (build: () => Clip | null) => void) {
   };
 
   const stop = (reason: StopReason = 'user'): void => session.current?.mic.stop(reason);
+
+  /** Sets the mic level line, at once if listening. */
+  const moveGate = (db: number | null): void => {
+    gateNow.current = db;
+    setGate(db);
+    saveGate(db);
+    session.current?.worker?.postMessage({ type: 'gate', db } satisfies ToWorker);
+  };
 
   // A reload or a closed tab would lose an unfinished recording, so the browser is asked to check first.
   useEffect(() => {
@@ -174,6 +190,9 @@ export function useVoice(onRecorded: (build: () => Clip | null) => void) {
     frames,
     reading,
     probe,
+    gate,
+    moveGate,
+    level,
     recording,
     recordedSeconds: () => session.current?.recording?.seconds ?? 0,
     record,

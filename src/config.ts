@@ -52,6 +52,10 @@ export const FLOOR_START_DBFS = -60;
 export const FLOOR_START_S = 0.25;
 export const OCTAVE_JUMP_SEMITONES = 10;
 
+// The mic level bar, bottom and top in dBFS, which is also where the user's own line can be set.
+export const MIC_BAR_DBFS = [-80, 0];
+export const UNHEARD_AFTER_S = 5; // of sound under the user's line before the screen says so
+
 // Weight gives no reading below this F1 to pitch ratio: F1 then sits among the two harmonics being compared,
 // where a small error in F1 or its width moves the result so far that it can come out reversed.
 export const WEIGHT_MIN_F1_PER_PITCH = 2.5;

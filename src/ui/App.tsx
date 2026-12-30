@@ -10,6 +10,7 @@ import type { Probe } from './debug';
 import { Clips, EARLIER, minutes } from './Clips';
 import { drawChart, drawMap, drawMeter, FONT_FAMILY, METER_HEIGHT, SHORT_ZONE } from './draw';
 import { fullness, keepTrail, liveValue, mapSpot, runs, sizeLost, type Trail } from './markers';
+import { MicLevel } from './MicLevel';
 import { useClips } from './useClips';
 import { useReplay } from './useReplay';
 import { useVoice, type AppState } from './useVoice';
@@ -402,6 +403,13 @@ export function App() {
               }}
             />
           </div>
+          <MicLevel
+            {...drawing}
+            on={listening && !replayed}
+            gate={voice.gate}
+            onGate={voice.moveGate}
+            heard={voice.level}
+          />
         </section>
         <main
           ref={charts}

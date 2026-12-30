@@ -77,6 +77,21 @@ export class Analyzer {
     this.middle = this.window.subarray(start, start + this.tracker.windowSize);
   }
 
+  /** The mic level line in dBFS that replaces the automatic speech gate; null is automatic. */
+  set gate(db: number | null) {
+    this.tracker.gate = db;
+  }
+
+  /** The newest window's level in dBFS, as the gate judged it. */
+  get level(): number {
+    return this.tracker.level;
+  }
+
+  /** The automatic line for that window. */
+  get auto(): number {
+    return this.tracker.auto;
+  }
+
   /** The frames that `samples` completes; each comes one window late, after its right neighbor. */
   push(samples: Float32Array): Frame[] {
     const frames: Frame[] = [];
@@ -102,7 +117,7 @@ export class Analyzer {
   private read(): Raw {
     const pitch = this.tracker.read(this.middle);
     if (pitch === null) {
-      if (this.hearsResonance) this.hearRoom();
+      if (this.hearsResonance && !this.tracker.hushed) this.hearRoom();
       return { pitch, resonance: null, weight: null };
     }
     const formants = findFormants(this.window, this.sampleRate);
