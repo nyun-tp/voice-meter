@@ -3,7 +3,9 @@ import { Analyzer } from '../analysis/analyzer';
 import type { Frame, FromWorker, ToWorker } from '../types';
 import { parseWeights, SizeTrial, WEIGHTS_PATH } from './sizeNet';
 
-export type FromTrial = { type: 'size'; points: Frame[] } | { type: 'size'; missing: true };
+export type ToTrial = ToWorker | { type: 'normal' }; // learn your normal again
+// `learned`: your normal is known, without which no point has a position.
+export type FromTrial = { type: 'size'; points: Frame[]; learned: boolean } | { type: 'size'; missing: true };
 
 let analyzer: Analyzer | undefined;
 let trial: SizeTrial | undefined;
@@ -13,7 +15,9 @@ let early: { samples: Float32Array; frames: Frame[] }[] = [];
 
 function read(samples: Float32Array, frames: Frame[]): void {
   trial!.hear(samples);
-  if (frames.length) self.postMessage({ type: 'size', points: trial!.judge(frames) } satisfies FromTrial);
+  if (!frames.length) return;
+  const points = trial!.judge(frames);
+  self.postMessage({ type: 'size', points, learned: trial!.learned } satisfies FromTrial);
 }
 
 async function load(sampleRate: number): Promise<void> {
@@ -31,16 +35,24 @@ async function load(sampleRate: number): Promise<void> {
   early = [];
 }
 
-// The page starts one worker per session, so there is one start.
-self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
+// The page starts one worker per session.
+self.onmessage = ({ data }: MessageEvent<ToTrial>) => {
   if (data.type === 'start') {
     analyzer = new Analyzer(data.sampleRate, data.micSampleRate);
+    trial = undefined;
     void load(data.sampleRate);
     return;
   }
   if (!analyzer) return;
   if (data.type === 'gate') {
     analyzer.gate = data.db;
+    return;
+  }
+  if (data.type === 'normal') {
+    // Before the weights are in there is nothing to forget.
+    if (!trial) return;
+    trial.relearn();
+    self.postMessage({ type: 'size', points: [], learned: false } satisfies FromTrial);
     return;
   }
   const frames = analyzer.push(data.samples);

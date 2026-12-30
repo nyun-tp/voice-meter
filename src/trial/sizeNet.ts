@@ -20,13 +20,20 @@ const LOWPASS_HZ = 7400;
 const LOWPASS_HALF_WIDTH_S = 0.002;
 const LINE_STEPS = 75; // the live line averages the latest 1.5 s of voice,
 const LINE_MIN_STEPS = 20; // and is shown from this many steps on
-// Where typical men's and women's voices read, in ln x 100: the medians of ten readers each.
-export const TYPICAL_LARGE = -2.1129536147449315;
-export const TYPICAL_SMALL = 11.387260385313168;
+const NORMAL_STEPS = 100; // your normal voice is the mean of the first 2 s of voice
+// In ln x 100: this far from your normal reaches an end of the scale,
+const HALF_SCALE = 9.5;
+const NORMAL_HALF_BAND = 2; // and this far either way still counts as your normal
 
-/** A size from 0 (small) to 100 (large), with the typical voices at 25 and 75. */
-export const position = (value: number): number =>
-  Math.max(0, Math.min(100, 75 - (50 * (value - TYPICAL_LARGE)) / (TYPICAL_SMALL - TYPICAL_LARGE)));
+/** 0 (small) to 100 (large), with your normal voice at 50; `line` and `normal` in ln x 100, up is smaller. */
+export const positionFrom = (line: number, normal: number): number =>
+  Math.max(0, Math.min(100, 50 - (50 * (line - normal)) / HALF_SCALE));
+
+/** The positions that count as your normal. */
+export const BAND = [positionFrom(NORMAL_HALF_BAND, 0), positionFrom(-NORMAL_HALF_BAND, 0)];
+
+export const normalWords = (position: number): string =>
+  position < BAND[0] ? 'smaller than your normal' : position > BAND[1] ? 'larger than your normal' : 'your normal';
 
 // ---- The weight file: "SYXNET01", two lengths, a JSON header, then the numbers. ----
 
@@ -40,7 +47,7 @@ interface Dense {
 
 export interface Weights {
   gain: number;
-  ranges: number[][]; // value, ln information, ln lasting variance
+  range: number[]; // of the network's value
   input: { lowHz: number; highHz: number; floor: number; shapeGain: number; levelGain: number; peakFall: number };
   stem: { w: Float32Array; bias: Float32Array; g: Float32Array; gb: Float32Array; inputs: number; outputs: number }[];
   into: Dense;
@@ -99,7 +106,7 @@ export function parseWeights(file: ArrayBuffer): Weights {
   const blocks = SHAPE.dil.map((dil) => ({ dil, w: floats(d * 5), bias: floats(d), a: dense(d, 2 * d), b: dense(d, d) }));
   const out = { w: floats(SHAPE.outputs * d), bias: floats(SHAPE.outputs) };
   if (at !== dataLength) throw new Error('weight file of another shape');
-  return { gain: head.calibration.gain, ranges: head.outputs.map((o: { range: number[] }) => o.range), input, stem, into, blocks, out };
+  return { gain: head.calibration.gain, range: head.outputs[0].range, input, stem, into, blocks, out };
 }
 
 // ---- Sound to 16 kHz ----
@@ -361,12 +368,6 @@ function apply({ w, bias }: Dense, x: Float32Array, out: Float32Array): Float32A
   return out;
 }
 
-export interface Step {
-  value: number; // ln of the formants' place: up is a smaller voice
-  logInfo: number; // how much this step tells
-  logVar: number;
-}
-
 export class Network {
   private readonly weights: Weights;
   private readonly convs: Conv[];
@@ -393,8 +394,11 @@ export class Network {
     this.past = weights.blocks.map(({ dil }) => Array.from({ length: 4 * dil + 1 }, () => new Float32Array(SHAPE.d)));
   }
 
-  /** An answer for every second column, the first included. */
-  hear({ shape, level }: Column): Step | null {
+  /**
+   * An answer for every second column, the first included: ln of the formants' place, up being a smaller voice. The
+   * file's other two outputs, how sure the network is, are not computed.
+   */
+  hear({ shape, level }: Column): number | null {
     const { x, convs, flat, h, z, u, gated, add } = this;
     for (let f = 0; f < BINS; f++) {
       x[2 * f] = shape[f];
@@ -429,12 +433,10 @@ export class Network {
     });
     z.set(h);
     normalise(z);
-    const [value, logInfo, logVar] = this.weights.out.bias.map((bias, r) => {
-      let sum = bias;
-      for (let i = 0; i < z.length; i++) sum += this.weights.out.w[r * z.length + i] * z[i];
-      return sum;
-    });
-    return { value, logInfo, logVar };
+    const { w, bias } = this.weights.out;
+    let value = bias[0];
+    for (let i = 0; i < z.length; i++) value += w[i] * z[i];
+    return value;
   }
 }
 
@@ -448,43 +450,53 @@ export class SizeNet {
     this.network = new Network(weights);
   }
 
-  push(samples: Float32Array): Step[] {
+  push(samples: Float32Array): number[] {
     return this.features.push(samples).flatMap((column) => this.network.hear(column) ?? []);
   }
 }
 
-// ---- The live line: the certainty-weighted mean of the latest steps of voice. ----
-
-const clip = (x: number, [low, high]: number[]): number => Math.max(low, Math.min(high, x));
+// ---- The live line: the mean of the latest steps of voice. Your normal: the mean of the first ones. ----
 
 export class LiveLine {
   private readonly gain: number;
-  private readonly ranges: number[][];
-  private steps: { t: number; weight: number; value: number }[] = [];
+  private readonly range: number[];
+  private steps: { t: number; value: number }[] = [];
+  private learned = { sum: 0, steps: 0 };
 
-  constructor(gain: number, ranges: number[][]) {
+  constructor(gain: number, range: number[]) {
     this.gain = gain;
-    this.ranges = ranges;
+    this.range = range;
   }
 
   /** A step of voice ending at `t` seconds. A silence as long as the app forgets after empties the line. */
-  push(t: number, step: Step): void {
+  push(t: number, value: number): void {
+    const [low, high] = this.range;
+    const clipped = Math.max(low, Math.min(high, value));
     const last = this.steps[this.steps.length - 1];
     if (last && t - last.t > MEDIAN_FORGET_AFTER_S) this.steps = [];
-    this.steps.push({ t, weight: Math.exp(clip(step.logInfo, this.ranges[1])), value: clip(step.value, this.ranges[0]) });
+    this.steps.push({ t, value: clipped });
     if (this.steps.length > LINE_STEPS) this.steps.shift();
+    if (this.learned.steps < NORMAL_STEPS) {
+      this.learned.sum += clipped;
+      this.learned.steps++;
+    }
   }
 
   /** In ln x 100; up is smaller. */
   value(): number | null {
     if (this.steps.length < LINE_MIN_STEPS) return null;
-    let sum = 0;
-    let weights = 0;
-    for (const { weight, value } of this.steps) {
-      sum += weight * value;
-      weights += weight;
-    }
-    return (100 * this.gain * sum) / weights;
+    return (100 * this.gain * this.steps.reduce((sum, s) => sum + s.value, 0)) / this.steps.length;
+  }
+
+  /** Your normal voice, in the line's units, once enough of it has been heard. */
+  get normal(): number | null {
+    const { sum, steps } = this.learned;
+    return steps < NORMAL_STEPS ? null : (100 * this.gain * sum) / steps;
+  }
+
+  /** Learns your normal again from the voice that comes next; the line goes on. */
+  relearn(): void {
+    this.learned = { sum: 0, steps: 0 };
   }
 }
 
@@ -493,33 +505,42 @@ export class SizeTrial {
   private readonly resampler: Resampler;
   private readonly net: SizeNet;
   private readonly line: LiveLine;
-  private readonly waiting: { frame: number; t: number; step: Step }[] = []; // steps whose frame is not out yet
+  private readonly waiting: { frame: number; t: number; value: number }[] = []; // steps whose frame is not out yet
   private steps = 0;
 
   constructor(weights: Weights, sampleRate: number) {
     this.resampler = new Resampler(sampleRate);
     this.net = new SizeNet(weights);
-    this.line = new LiveLine(weights.gain, weights.ranges);
+    this.line = new LiveLine(weights.gain, weights.range);
   }
 
   hear(samples: Float32Array): void {
-    for (const step of this.net.push(this.resampler.push(samples))) {
+    for (const value of this.net.push(this.resampler.push(samples))) {
       const t = STEP_END_S + this.steps++ * STEP_S;
       const frame = Math.max(0, Math.round((t - MIDDLE_S - RESONANCE_WINDOW_S / 2) / PITCH_STEP_S));
-      this.waiting.push({ frame, t, step });
+      this.waiting.push({ frame, t, value });
     }
   }
 
-  /** The frames again, with the line's position (0 to 100, large up) in place of the resonance. */
+  get learned(): boolean {
+    return this.line.normal !== null;
+  }
+
+  relearn(): void {
+    this.line.relearn();
+  }
+
+  /** The frames again, with the position against your normal (0 to 100, large up) in place of the resonance. */
   judge(frames: Frame[]): Frame[] {
     return frames.map((f) => {
       const index = Math.round((f.t - RESONANCE_WINDOW_S / 2) / PITCH_STEP_S);
       while (this.waiting.length && this.waiting[0].frame <= index) {
-        const { frame, t, step } = this.waiting.shift()!;
-        if (f.voiced && frame === index) this.line.push(t, step);
+        const { frame, t, value } = this.waiting.shift()!;
+        if (f.voiced && frame === index) this.line.push(t, value);
       }
-      const value = f.voiced ? this.line.value() : null;
-      return { ...f, resonance: value === null ? null : position(value) };
+      const { normal } = this.line;
+      const line = f.voiced ? this.line.value() : null;
+      return { ...f, resonance: line === null || normal === null ? null : positionFrom(line, normal) };
     });
   }
 }

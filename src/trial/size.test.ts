@@ -3,7 +3,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { synthVoice, tube } from '../../test/synth';
 import type { FromWorker, ToWorker } from '../types';
-import { LiveLine, parseWeights, position, Resampler, SizeNet, TYPICAL_LARGE, TYPICAL_SMALL } from './sizeNet';
+import { heard } from './session';
+import { BAND, LiveLine, normalWords, parseWeights, positionFrom, Resampler, SizeNet } from './sizeNet';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -86,7 +87,7 @@ describe('weight file', () => {
     const net = new SizeNet(parseWeights(blank()));
     const steps = [...net.push(new Float32Array(1000)), ...net.push(new Float32Array(15000))];
     expect(steps).toHaveLength(50);
-    expect(steps[0]).toEqual({ value: 0, logInfo: 0, logVar: 0 });
+    expect(steps[0]).toBe(0);
   });
 
   const real = 'public/trial/resonance-p1-a.bin';
@@ -94,15 +95,15 @@ describe('weight file', () => {
     const bytes = readFileSync(real);
     const net = new SizeNet(parseWeights(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length) as ArrayBuffer));
     const steps = net.push(synthVoice({ f0: 150, formants: tube(1100), seconds: 1, sampleRate: 16000 }));
-    expect(steps.every((s) => Object.values(s).every(Number.isFinite))).toBe(true);
-    expect(steps[49].value).not.toBe(0);
+    expect(steps.every(Number.isFinite)).toBe(true);
+    expect(steps[49]).not.toBe(0);
   });
 });
 
 describe('live line', () => {
-  const line = () => new LiveLine(2, [[-0.6, 0.6], [-12, 12]]);
-  const feed = (to: LiveLine, count: number, value: number, logInfo = 0, from = 0): number => {
-    for (let i = 0; i < count; i++) to.push(from + i * 0.02, { value, logInfo, logVar: -5 });
+  const line = () => new LiveLine(2, [-0.6, 0.6]);
+  const feed = (to: LiveLine, count: number, value: number, from = 0): number => {
+    for (let i = 0; i < count; i++) to.push(from + i * 0.02, value);
     return from + count * 0.02;
   };
 
@@ -110,58 +111,103 @@ describe('live line', () => {
     const live = line();
     const t = feed(live, 19, 0.1);
     expect(live.value()).toBeNull();
-    feed(live, 1, 0.1, 0, t);
+    feed(live, 1, 0.1, t);
     expect(live.value()).toBeCloseTo(20);
   });
 
-  it('weights each step by its certainty', () => {
+  it('weighs every step the same', () => {
     const live = line();
-    const t = feed(live, 10, 0);
-    feed(live, 10, 0.4, Math.log(3), t);
+    feed(live, 15, 0.4, feed(live, 5, 0));
     expect(live.value()).toBeCloseTo(60);
   });
 
   it('keeps the latest 75 steps', () => {
     const live = line();
-    const t = feed(live, 40, 0.5);
-    feed(live, 75, 0.1, 0, t);
+    feed(live, 75, 0.1, feed(live, 40, 0.5));
     expect(live.value()).toBeCloseTo(20);
   });
 
   it('forgets after a silence over 5 s, but not a shorter one', () => {
     const live = line();
     const t = feed(live, 20, 0.1);
-    feed(live, 1, 0.1, 0, t + 4.9);
+    feed(live, 1, 0.1, t + 4.9);
     expect(live.value()).toBeCloseTo(20);
-    feed(live, 19, 0.3, 0, t + 10);
+    feed(live, 19, 0.3, t + 10);
     expect(live.value()).toBeNull();
-    feed(live, 1, 0.3, 0, t + 11);
+    feed(live, 1, 0.3, t + 11);
     expect(live.value()).toBeCloseTo(60);
   });
 
-  it('clips value and certainty to their ranges', () => {
+  it('clips the values to their range', () => {
     const live = line();
-    const t = feed(live, 10, 9, 0);
-    expect(live.value()).toBeNull();
-    feed(live, 10, -0.6, 0, t);
-    expect(live.value()).toBeCloseTo(0);
-    const sure = line();
-    const u = feed(sure, 10, 0, 12);
-    feed(sure, 10, 0.2, 99, u);
-    expect(sure.value()).toBeCloseTo(20);
+    feed(live, 20, 9);
+    expect(live.value()).toBeCloseTo(120);
+  });
+
+  it('learns your normal from the first 100 counting steps, and no others', () => {
+    const live = line();
+    let t = feed(live, 50, 0.1);
+    t = feed(live, 49, 0.3, t);
+    expect(live.normal).toBeNull();
+    t = feed(live, 1, 0.3, t);
+    expect(live.normal).toBeCloseTo(40);
+    feed(live, 200, 0.5, t);
+    expect(live.normal).toBeCloseTo(40);
+  });
+
+  it('keeps your normal through a silence over 5 s, also half learned', () => {
+    const live = line();
+    feed(live, 40, 0.3, feed(live, 60, 0.1) + 10);
+    expect(live.normal).toBeCloseTo(36);
+    feed(live, 20, 0.5, 100);
+    expect(live.normal).toBeCloseTo(36);
+  });
+
+  it('learns again when asked, while the line goes on', () => {
+    const live = line();
+    let t = feed(live, 100, 0.1);
+    live.relearn();
+    expect(live.normal).toBeNull();
+    expect(live.value()).toBeCloseTo(20);
+    t = feed(live, 99, 0.3, t);
+    expect(live.normal).toBeNull();
+    feed(live, 1, 0.3, t);
+    expect(live.normal).toBeCloseTo(60);
   });
 });
 
 describe('position, 0 small to 100 large', () => {
-  it('puts the typical voices at 75 and 25', () => {
-    expect(position(TYPICAL_LARGE)).toBeCloseTo(75);
-    expect(position(TYPICAL_SMALL)).toBeCloseTo(25);
-    expect(position((TYPICAL_LARGE + TYPICAL_SMALL) / 2)).toBeCloseTo(50);
+  it('is 50 at your normal and goes down as the voice gets smaller', () => {
+    expect(positionFrom(3, 3)).toBe(50);
+    expect(positionFrom(3 + 4.75, 3)).toBeCloseTo(25);
+    expect(positionFrom(3 - 4.75, 3)).toBeCloseTo(75);
   });
 
   it('clips at the ends', () => {
-    expect(position(-100)).toBe(100);
-    expect(position(100)).toBe(0);
+    expect(positionFrom(20, 3)).toBe(0);
+    expect(positionFrom(-20, 3)).toBe(100);
+  });
+
+  it('counts 2 either way as your normal, edges included', () => {
+    expect(BAND.map(Math.round)).toEqual([39, 61]);
+    expect(normalWords(positionFrom(2, 0))).toBe('your normal');
+    expect(normalWords(positionFrom(-2, 0))).toBe('your normal');
+    expect(normalWords(positionFrom(2.01, 0))).toBe('smaller than your normal');
+    expect(normalWords(positionFrom(-2.01, 0))).toBe('larger than your normal');
+  });
+});
+
+describe('what the page has heard', () => {
+  it('has no line until your normal is known, and starts over with a session', () => {
+    const point = { t: 1, voiced: true, pitch: 200, resonance: 50, intonation: null, weight: null };
+    heard.reset();
+    heard.take({ type: 'size', points: [point], learned: true });
+    expect(heard).toMatchObject({ learned: true, points: [point] });
+    heard.take({ type: 'size', points: [], learned: false });
+    expect(heard).toMatchObject({ learned: false, points: [] });
+    heard.take({ type: 'size', points: [point], learned: true });
+    heard.reset();
+    expect(heard).toMatchObject({ learned: false, points: [] });
   });
 });
 
@@ -171,7 +217,7 @@ describe('trial worker', () => {
     vi.stubGlobal('self', scope);
     vi.resetModules();
     await import(/* @vite-ignore */ path);
-    const voice = synthVoice({ f0: 200, formants: tube(1090), seconds: 2, sampleRate, glideSemitones: 2 });
+    const voice = synthVoice({ f0: 200, formants: tube(1090), seconds: 4, sampleRate, glideSemitones: 2 });
     const send = (data: unknown) => scope.onmessage!({ data });
     send({ type: 'start', sampleRate, micSampleRate: sampleRate } satisfies ToWorker);
     if (gate !== undefined) send({ type: 'gate', db: gate });
@@ -184,6 +230,9 @@ describe('trial worker', () => {
       levels: (posted as FromWorker[]).filter((m) => m.type === 'frames').map(({ level, auto }) => [level, auto]),
       frames: (posted as FromWorker[]).filter((m) => m.type === 'frames').flatMap((m) => m.frames),
       sizes: posted.filter((m) => m.type === 'size'),
+      send,
+      voice,
+      mock: scope.postMessage,
     };
   }
 
@@ -210,9 +259,33 @@ describe('trial worker', () => {
       if (name === 'without') return expect(trial.sizes).toEqual([{ type: 'size', missing: true }]);
       const points = trial.sizes.flatMap((m) => m.points);
       expect(points.map((p) => p.t)).toEqual(normal.frames.map((f) => f.t));
-      // Zero weights read 0 everywhere, shown once 20 steps of voice have counted.
-      expect(points[5].resonance).toBeNull();
-      expect(points[points.length - 1].resonance).toBeCloseTo(position(0));
+      // Zero weights read 0 everywhere. Nothing is shown until 2 s of voice have given your normal.
+      const first = points.findIndex((p) => p.resonance !== null);
+      expect(points[first].t).toBeGreaterThan(1.9);
+      expect(points[first].t).toBeLessThan(2.3);
+      expect(points[points.length - 1].resonance).toBe(50);
+      expect(trial.sizes[0].learned).toBe(false);
+      expect(trial.sizes[trial.sizes.length - 1].learned).toBe(true);
     });
   }
+
+  it('learns your normal again when asked, and at a new start', async () => {
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response(blank())));
+    const { send, voice, mock } = await run('./sizeWorker.ts', 48000);
+    const after = async (): Promise<boolean[]> => {
+      mock.mockClear();
+      const sizes = () => mock.mock.calls.map(([m]) => m).filter((m) => m.type === 'size');
+      // 1 s of voice is not enough, 4 s are.
+      send({ type: 'samples', samples: voice.slice(0, 48000) });
+      const short = sizes().at(-1).learned;
+      send({ type: 'samples', samples: voice.slice() });
+      return [short, sizes().at(-1).learned];
+    };
+    send({ type: 'normal' });
+    expect(mock.mock.calls.at(-1)![0]).toEqual({ type: 'size', points: [], learned: false });
+    expect(await after()).toEqual([false, true]);
+    send({ type: 'start', sampleRate: 48000, micSampleRate: 48000 });
+    await new Promise((done) => setTimeout(done, 50));
+    expect(await after()).toEqual([false, true]);
+  });
 });

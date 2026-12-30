@@ -1,23 +1,34 @@
-// The ?size trial's two panels: today's size and the network's, on one scale, large at the top.
-import { useId } from 'react';
+// The ?size trial's two panels: today's size, and the network's against your normal voice. Large is at the top.
+import { useId, type ReactNode } from 'react';
+import { BAND_ALPHA } from '../config';
 import { score } from '../scoring';
 import type { Frame } from '../types';
 import { Canvas, type Drawing } from '../ui/App';
 import { begin, COLORS, heart } from '../ui/draw';
 import { liveValue, runs } from '../ui/markers';
 import { heard } from './session';
+import { BAND, normalWords } from './sizeNet';
 import './trial.css';
 
 const WORD_ROW = 15;
 const HEART_RADIUS = 7;
 
-/** A chart of positions, 0 (small) to 100 (large), carried where a frame has its resonance. */
-function drawSize(ctx: CanvasRenderingContext2D, w: number, h: number, series: Frame[], look: Drawing['look']): void {
+/** A chart of positions, 0 (small) to 100 (large), carried where a frame has its resonance; `own` shows your normal. */
+function drawSize(ctx: CanvasRenderingContext2D, w: number, h: number, series: Frame[], look: Drawing['look'], own: boolean): void {
   begin(ctx, w, h);
   const now = series[series.length - 1]?.t ?? 0;
   const y = (position: number): number => WORD_ROW + (1 - position / 100) * (h - 2 * WORD_ROW);
-  ctx.fillStyle = COLORS.edge;
-  ctx.fillRect(0, y(50) - 0.5, w, 1);
+  if (own) {
+    const [from, to] = BAND;
+    ctx.save();
+    ctx.globalAlpha *= BAND_ALPHA;
+    ctx.fillStyle = COLORS.androgynous;
+    ctx.fillRect(0, y(to), w, y(from) - y(to));
+    ctx.restore();
+  } else {
+    ctx.fillStyle = COLORS.edge;
+    ctx.fillRect(0, y(50) - 0.5, w, 1);
+  }
   ctx.fillStyle = COLORS.textSecondary;
   ctx.fillText('Large', 0, WORD_ROW / 2);
   ctx.fillText('Small', 0, h - WORD_ROW / 2);
@@ -39,20 +50,30 @@ function drawSize(ctx: CanvasRenderingContext2D, w: number, h: number, series: F
   }
   const live = liveValue(split, now, look);
   if (live) heart(ctx, end, y(live.value), HEART_RADIUS);
+  if (own) {
+    // Over the line, with a halo, so that the line does not cross its letters as it scrolls by.
+    ctx.strokeStyle = COLORS.card;
+    ctx.lineWidth = 3;
+    ctx.strokeText('Your normal', 4, y(50));
+    ctx.fillStyle = COLORS.textSecondary;
+    ctx.fillText('Your normal', 4, y(50));
+  }
   ctx.restore();
 }
 
-function Panel({ name, series, instead, ...canvas }: Drawing & { name: string; series: Frame[]; instead?: string }) {
+function Panel(props: Drawing & { name: string; series: Frame[]; instead?: string; own?: boolean; children?: ReactNode }) {
+  const { name, series, instead, own = false, children, ...canvas } = props;
   const id = useId();
   const { look } = canvas;
   const now = series[series.length - 1]?.t ?? 0;
   const current = liveValue(runs(series, 'resonance', now - look.CHART_SECONDS, now, look), now, look);
-  const text = current ? `${Math.round(current.value)} of 100` : 'no reading';
+  let text = 'no reading';
+  if (current) text = `${own ? `${normalWords(current.value)}, ` : ''}${Math.round(current.value)} of 100`;
   return (
-    <section className="panel" aria-labelledby={id}>
+    <section className={own ? 'panel own' : 'panel'} aria-labelledby={id}>
       <div className="title">
         <h2 id={id}>{name}</h2>
-        {!instead && <p>{text}</p>}
+        <p>{text}</p>
       </div>
       {instead ? (
         <p className="instead">{instead}</p>
@@ -62,27 +83,35 @@ function Panel({ name, series, instead, ...canvas }: Drawing & { name: string; s
             {...canvas}
             source={series}
             label={`${name} chart: ${text}`}
-            draw={(ctx, w, h) => drawSize(ctx, w, h, series, look)}
+            draw={(ctx, w, h) => drawSize(ctx, w, h, series, look, own)}
           />
         </div>
       )}
+      {children}
     </section>
   );
 }
 
-export function SizePanels({ replayed, ...drawing }: Drawing & { replayed: boolean }) {
+export function SizePanels({ replayed, onNormal, ...drawing }: Drawing & { replayed: boolean; onNormal: () => void }) {
   const now = drawing.frames.map((f) => ({
     ...f,
     resonance: f.resonance === null ? null : 100 - score('resonance', f.resonance, drawing.look),
   }));
-  const instead = replayed ? 'Live only' : heard.missing ? "The trial's model file is missing" : undefined;
+  const gone = replayed ? 'Live only' : heard.missing ? "The trial's model file is missing" : undefined;
+  const learning = heard.learned ? undefined : 'Talk in your normal voice for a few seconds';
   return (
     <>
       <Panel {...drawing} name="Size now" series={now} />
-      <Panel {...drawing} name="New size (trial)" series={heard.points} instead={instead} />
+      <Panel {...drawing} name="New size (trial)" own series={gone || learning ? [] : heard.points} instead={gone ?? learning}>
+        {!gone && (
+          <button type="button" className="again" disabled={drawing.state !== 'listening'} onClick={onNormal}>
+            Set normal again
+          </button>
+        )}
+      </Panel>
       <p className="caption">
-        0 is small, 100 is large. The two scales differ, so compare how they move, not the numbers. Hold each voice for 3
-        seconds or more.
+        The right chart is scaled to you: the middle is your normal voice, so start by talking normally. Hold each voice
+        for 3 seconds or more.
       </p>
     </>
   );

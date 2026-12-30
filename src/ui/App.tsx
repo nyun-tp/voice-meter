@@ -418,7 +418,7 @@ export function App() {
           tabIndex={scrolls ? 0 : undefined}
         >
           {SIZE_TRIAL ? (
-            <SizePanels {...drawing} replayed={Boolean(replayed)} />
+            <SizePanels {...drawing} replayed={Boolean(replayed)} onNormal={voice.normalAgain} />
           ) : view === 'fullness' ? (
             <>
               <FullnessMap {...drawing} reading={reading} />

@@ -5,7 +5,7 @@ import { Recording, type Clip, type Rates } from '../clips/recording';
 import { CHART_SECONDS, RESONANCE_MIN_SAMPLE_RATE } from '../config';
 import { Meter } from '../meter';
 import { heard, SIZE_TRIAL } from '../trial/session';
-import type { FromTrial } from '../trial/sizeWorker';
+import type { FromTrial, ToTrial } from '../trial/sizeWorker';
 import type { Frame, FromWorker, MeterReading, MicError, StopReason, ToWorker } from '../types';
 import { DEBUG, Probe } from './debug';
 import { loadGate, saveGate } from './gate';
@@ -192,6 +192,8 @@ export function useVoice(onRecorded: (build: () => Clip | null) => void) {
     probe,
     gate,
     moveGate,
+    // Only the ?size trial's worker listens for this.
+    normalAgain: () => session.current?.worker?.postMessage({ type: 'normal' } satisfies ToTrial),
     level,
     recording,
     recordedSeconds: () => session.current?.recording?.seconds ?? 0,
