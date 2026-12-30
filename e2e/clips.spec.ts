@@ -930,7 +930,7 @@ test('a real clip from an earlier version looks as it did, beside a new one', as
   await button(dialog(page), 'Play').click();
   await expect(replayed(page)).toContainText(EARLIER);
   await expect(button(page, 'Play')).toBeVisible({ timeout: 8000 });
-  await expect(chart(page, 'Pitch')).toHaveAccessibleName('Pitch chart: 171 Hz, alto range');
+  await expect(chart(page, 'Pitch')).toHaveAccessibleName('Pitch chart: 171 Hz, androgynous');
   await expect(chart(page, 'Size')).toHaveAccessibleName('Size chart: 1116 Hz spacing, medium');
   await expect(chart(page, 'Intonation')).toHaveAccessibleName('Intonation chart: 5 semitones, medium');
   await expect(chart(page, 'Vocal weight')).toHaveAccessibleName('Vocal weight chart: -5 dB, heavy');

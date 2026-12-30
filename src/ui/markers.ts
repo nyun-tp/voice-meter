@@ -1,5 +1,6 @@
 // Where things go, with no canvas and no DOM.
 import {
+  CHART_PITCH_HZ,
   MEDIAN_FORGET_AFTER_S,
   PITCH_STEP_S,
   SIZE_LOST_PAUSE_S,
@@ -75,7 +76,7 @@ export function placeMarkers(
 export function chartY(measure: Measure, value: number, height: number, look: Look = LIVE): number {
   let share: number;
   if (measure === 'pitch') {
-    const [bottom, top] = look.CHART_PITCH_HZ;
+    const [bottom, top] = CHART_PITCH_HZ; // the axis is today's for every clip
     share = Math.log(value / bottom) / Math.log(top / bottom);
   } else {
     const at = (score: number): number => look.SCORE_POINTS[measure].find((point) => point[1] === score)![0];

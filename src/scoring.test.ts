@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { LIVE } from './look';
 import { fullnessOf, score, subRange, valueAt, zoneOf } from './scoring';
 import { describe as inWords } from './ui/words';
 
@@ -30,6 +31,26 @@ describe('words for the number shown', () => {
     [4.4, '4 dB', 'heavy'], [4.6, '5 dB', 'medium'], [9.4, '9 dB', 'medium'], [9.6, '10 dB', 'light'],
   ] as const)('%d dB shows as %s, %s', (db, shown, word) => {
     expect(inWords('weight', db, true)).toEqual([shown, word]);
+  });
+});
+
+describe('pitch words', () => {
+  it.each([
+    [120, 'baritone range'], [144, 'tenor range'], [144.4, 'tenor range'], [144.6, 'androgynous'], [145, 'androgynous'],
+    [160, 'androgynous'], [175, 'androgynous'], [175.4, 'androgynous'], [176, 'alto range'], [210, 'soprano range'],
+  ] as const)('%d Hz is %s', (hz, word) => {
+    expect(inWords('pitch', hz, true)).toEqual([`${Math.round(hz)} Hz`, word]);
+  });
+
+  it('follows the scores and sub-ranges of the look it is given', () => {
+    const look = {
+      ...LIVE,
+      SCORE_POINTS: { ...LIVE.SCORE_POINTS, pitch: [[100, 0], [190, 40], [210, 60], [260, 100]] },
+      SUB_RANGE_FROM_HZ: { baritone: 90, tenor: 110, alto: 130, soprano: 250 },
+    };
+    expect([120, 150, 200, 220].map((hz) => inWords('pitch', hz, true, look)[1])).toEqual(
+      ['tenor range', 'alto range', 'androgynous', 'alto range'],
+    );
   });
 });
 

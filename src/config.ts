@@ -98,7 +98,7 @@ export const HELD_ALPHA = 0.6; // the meter's heart, dots and lines while it hol
 
 // Charts.
 export const CHART_SECONDS = 10;
-export const CHART_PITCH_HZ = [60, 400]; // bottom and top, on a log scale
+export const CHART_PITCH_HZ = [80, 300]; // bottom and top, on a log scale
 // Other charts reach this far past their score 0 and score 100 values, as a share of the distance between them.
 export const CHART_MARGIN = 0.15;
 // The pitch line crosses this many missing frames. The smoothed lines and the live heart wait HOLD_AFTER_S instead.

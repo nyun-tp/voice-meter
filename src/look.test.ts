@@ -11,7 +11,6 @@ const TODAY = {
   },
   ANDROGYNOUS_SCORES: [40, 60],
   SUB_RANGE_FROM_HZ: { baritone: 100, tenor: 125, alto: 160, soprano: 210 },
-  CHART_PITCH_HZ: [60, 400],
   CHART_MARGIN: 0.15,
   CHART_SECONDS: 10,
   BRIDGE_FRAMES: 2,
@@ -30,7 +29,6 @@ const LATER = {
   },
   ANDROGYNOUS_SCORES: [45, 55],
   SUB_RANGE_FROM_HZ: { baritone: 110, tenor: 140, alto: 200, soprano: 250 },
-  CHART_PITCH_HZ: [50, 500],
   CHART_MARGIN: 0.3,
   CHART_SECONDS: 5,
   BRIDGE_FRAMES: 0,
@@ -156,6 +154,15 @@ describe('a clip recorded with other scales', () => {
     expect(earlier).toBe(true);
     expect(words('resonance', 1140, true, look)).toEqual(['1140 Hz', 'medium']);
     expect(words('resonance', 1140, true)).toEqual(['1140 Hz', 'small']);
+  });
+
+  it('is not called earlier over the pitch axis a clip was stored with, or without one', async () => {
+    vi.resetModules();
+    const { LIVE, lookOf } = await import('./look');
+    const then: Record<string, unknown> = { ...LIVE, CHART_PITCH_HZ: [60, 400] };
+    expect(lookOf(then)).toEqual({ look: then, earlier: false });
+    delete then.CHART_PITCH_HZ;
+    expect(lookOf(then)).toEqual({ look: then, earlier: false });
   });
 
   it('is called earlier when size was read with the room in it', async () => {

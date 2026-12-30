@@ -6,7 +6,6 @@ export type Look = Pick<
   | 'SCORE_POINTS'
   | 'ANDROGYNOUS_SCORES'
   | 'SUB_RANGE_FROM_HZ'
-  | 'CHART_PITCH_HZ'
   | 'CHART_MARGIN'
   | 'CHART_SECONDS'
   | 'BRIDGE_FRAMES'
@@ -19,7 +18,7 @@ export type Look = Pick<
 export const LIVE: Look = config;
 
 // A difference in these changes what a value means; the rest is only timing.
-const SCALES = ['SCORE_POINTS', 'ANDROGYNOUS_SCORES', 'SUB_RANGE_FROM_HZ', 'CHART_PITCH_HZ', 'CHART_MARGIN', 'METER_SHARES', 'SIZE_ABOVE_ROOM_DB'] as const;
+const SCALES = ['SCORE_POINTS', 'ANDROGYNOUS_SCORES', 'SUB_RANGE_FROM_HZ', 'CHART_MARGIN', 'METER_SHARES', 'SIZE_ABOVE_ROOM_DB'] as const;
 
 const number = (v: unknown): boolean => Number.isFinite(v);
 const pair = (v: unknown): boolean => Array.isArray(v) && v.length === 2 && v.every(number);
@@ -32,7 +31,6 @@ function usable(v: any): v is Look {
       return Array.isArray(points) && points.every(pair) && [0, 100].every((end) => points.some((p) => p[1] === end));
     }) &&
     pair(v.ANDROGYNOUS_SCORES) &&
-    pair(v.CHART_PITCH_HZ) &&
     Object.keys(LIVE.SUB_RANGE_FROM_HZ).every((name) => number(v.SUB_RANGE_FROM_HZ?.[name])) &&
     [v.CHART_MARGIN, v.CHART_SECONDS, v.BRIDGE_FRAMES, v.HOLD_AFTER_S, v.PITCH_STEP_S, v.RESONANCE_MIN_SAMPLE_RATE].every(
       number,

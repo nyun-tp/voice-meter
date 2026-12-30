@@ -96,10 +96,10 @@ describe('placeMarkers', () => {
 
 describe('chartY', () => {
   it('puts pitch on a log scale', () => {
-    expect(chartY('pitch', 60, 200)).toBeCloseTo(200);
-    expect(chartY('pitch', 400, 200)).toBeCloseTo(0);
-    expect(chartY('pitch', Math.sqrt(60 * 400), 200)).toBeCloseTo(100);
-    expect(chartY('pitch', 30, 200)).toBe(200);
+    expect(chartY('pitch', 80, 200)).toBeCloseTo(200);
+    expect(chartY('pitch', 300, 200)).toBeCloseTo(0);
+    expect(chartY('pitch', Math.sqrt(80 * 300), 200)).toBeCloseTo(100);
+    expect(chartY('pitch', 70, 200)).toBe(200);
     expect(chartY('pitch', 900, 200)).toBe(0);
   });
 

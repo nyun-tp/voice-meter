@@ -1,5 +1,5 @@
 // Canvas drawing. Sizes are CSS pixels; the caller has scaled the context for the screen.
-import { BAND_ALPHA, FULLNESS_OFF, HELD_ALPHA, TRAIL_SECONDS } from '../config';
+import { BAND_ALPHA, CHART_PITCH_HZ, FULLNESS_OFF, HELD_ALPHA, TRAIL_SECONDS } from '../config';
 import { LIVE, type Look } from '../look';
 import { valueAt } from '../scoring';
 import type { Frame, Measure, MeterReading } from '../types';
@@ -116,7 +116,7 @@ export function drawChart(
     ctx.fillText(ZONE_NAMES[2], 0, (top + to) / 2);
     ctx.fillText(ZONE_NAMES[1], 0, (to + from) / 2);
     ctx.fillText(ZONE_NAMES[0], 0, (from + bottom) / 2);
-    const edges = [look.CHART_PITCH_HZ[0], ...Object.values(look.SUB_RANGE_FROM_HZ), look.CHART_PITCH_HZ[1]];
+    const edges = [CHART_PITCH_HZ[0], ...Object.values(look.SUB_RANGE_FROM_HZ), CHART_PITCH_HZ[1]];
     ['Bass', 'Baritone', 'Tenor', 'Alto', 'Soprano'].forEach((name, i) => {
       ctx.fillStyle = COLORS.edge;
       if (i) ctx.fillRect(right, y(edges[i]) - 0.5, w - right, 1);

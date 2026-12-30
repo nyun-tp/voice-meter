@@ -16,7 +16,9 @@ export const NAMES: Record<Measure, string> = {
 export function describe(measure: Measure, value: number, small: boolean, look: Look = LIVE): [string, string] {
   if (measure === 'pitch') {
     const hz = Math.round(value);
-    return [`${hz} Hz`, `${subRange(hz, look)} range`];
+    // In the chart's grey band the zone is the word; a sub-range name beside it would read as a disagreement.
+    const andro = zoneOf(score(measure, hz, look), look) === 'androgynous';
+    return [`${hz} Hz`, andro ? 'androgynous' : `${subRange(hz, look)} range`];
   }
   const n = Math.round(value);
   const zone = zoneOf(score(measure, n, look), look); // of the number shown, so the two agree
