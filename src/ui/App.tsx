@@ -6,8 +6,8 @@ import { fullnessOf, zoneOf } from '../scoring';
 import type { Frame, Measure, MeterReading, MicError, StopReason, Zone } from '../types';
 import type { Probe } from './debug';
 import { Clips, EARLIER, minutes } from './Clips';
-import { COLORS, drawChart, drawGrid, drawMap, pitchColor, drawMeter, FONT_FAMILY, METER_HEIGHT } from './draw';
-import { fullness, gridSpot, keepTrail, liveValue, runs, sizeLost, type GridTrail } from './markers';
+import { drawChart, drawMap, drawMeter, FONT_FAMILY, METER_HEIGHT, SHORT_ZONE } from './draw';
+import { fullness, keepTrail, liveValue, mapSpot, runs, sizeLost, type Trail } from './markers';
 import { useClips } from './useClips';
 import { useReplay } from './useReplay';
 import { useVoice, type AppState } from './useVoice';
@@ -152,95 +152,50 @@ function Chart({ measure, small = false, frames, look, ...canvas }: Drawing & { 
   );
 }
 
-const SHORT_ZONE: Record<Zone, string> = { masculine: 'masc', androgynous: 'andro', feminine: 'fem' };
-
-// Temporary: ?compare shows two trial maps that count pitch, side by side. The one not picked goes, and this with it.
-const COMPARE = new URLSearchParams(location.search).has('compare');
-
-/** `zone` is the meter's, so that this word agrees with the meter's; the dot says only how full the voice is. */
-function fullnessWord(dot: ReturnType<typeof fullness>['dot'], zone: Zone | null): string {
-  const full = dot && fullnessOf(dot.size, dot.weight);
-  return full ? (zone ? `${full}-${SHORT_ZONE[zone]}` : full) : 'no reading';
-}
-
-function MapPanel(props: { heading: string; text: string; canvas: ReactNode; children: ReactNode }) {
+/** The meter across and weight for size up, so that the area under the heart is the word above it. */
+function FullnessMap({ frames, look, reading, ...canvas }: Drawing & { reading: RefObject<MeterReading> }) {
   const id = useId();
+  const trail = useRef<Trail>({ source: null, points: [] });
+  const place = () => {
+    const now = frames[frames.length - 1]?.t ?? 0;
+    const dot = fullness(frames, now, look);
+    const { position, zone } = reading.current;
+    // A meter with a position has a zone.
+    const heart = dot && position !== null ? { spot: mapSpot(dot, position), word: `${fullnessOf(dot.size, dot.weight)}-${SHORT_ZONE[zone!]}` } : null;
+    return { now, heart };
+  };
+  const { now, heart } = place();
+  const text = heart?.word ?? 'no reading';
+  // Size and weight as their charts say them.
+  const values = (['resonance', 'weight'] as const).flatMap((measure) => {
+    const current = liveValue(runs(frames, measure, now - look.CHART_SECONDS, now, look), now, look);
+    const name = measure === 'weight' ? 'Weight' : NAMES[measure];
+    return current ? [`${name} ${describe(measure, current.value, false, look).join(', ')}`] : [];
+  });
   return (
     <section className="panel map" aria-labelledby={id}>
       <div className="title">
         <h2 id={id}>
-          {props.heading} <span className="tag">estimate</span>
+          Fullness <span className="tag">estimate</span>
         </h2>
-        <p>{props.text}</p>
+        <p>{text}</p>
       </div>
-      <div className="plot">{props.canvas}</div>
-      {props.children}
+      <div className="plot">
+        <Canvas
+          {...canvas}
+          source={frames}
+          label={`Fullness map: ${text}`}
+          draw={(ctx, w, h) => {
+            const { now, heart } = place();
+            const spot = heart?.spot ?? null;
+            drawMap(ctx, w, h, spot, keepTrail(trail.current, frames, now, spot), now, look);
+          }}
+        />
+      </div>
+      {/* Held open when empty, so nothing jumps. */}
+      <p className="credit">{values.join(' · ') || '\u00a0'}</p>
+      <p className="credit">Adapted from the Fullness Chart by Clover Grigsby and Zheanna Erose</p>
     </section>
-  );
-}
-
-const CREDIT = 'the Fullness Chart by Clover Grigsby and Zheanna Erose';
-
-/** `pitch`, given only in the ?compare trial, is the reading whose pitch marker colors the heart. */
-function FullnessMap({ frames, look, zone, pitch, ...canvas }: Drawing & { zone: Zone | null; pitch?: RefObject<MeterReading> }) {
-  // The same place the map's dot is.
-  const text = fullnessWord(fullness(frames, frames[frames.length - 1]?.t ?? 0, look).dot, zone);
-  return (
-    <MapPanel
-      heading={pitch ? 'B: map, heart colored by pitch' : 'Fullness'}
-      text={text}
-      canvas={
-        <Canvas
-          {...canvas}
-          source={frames}
-          label={`${pitch ? 'Map with pitch color' : 'Fullness map'}: ${text}`}
-          draw={(ctx, w, h) => {
-            const color = pitch ? pitchColor(pitch.current.markers.pitch, look) : COLORS.voice;
-            drawMap(ctx, w, h, frames, frames[frames.length - 1]?.t ?? 0, look, color);
-          }}
-        />
-      }
-    >
-      {pitch && <p className="credit">Heart color is pitch: blue low, gray androgynous, pink high</p>}
-      <p className="credit">After {CREDIT}</p>
-    </MapPanel>
-  );
-}
-
-function GridMap({ frames, look, reading, ...canvas }: Drawing & { reading: RefObject<MeterReading> }) {
-  const trail = useRef<GridTrail>({ source: null, points: [] });
-  const place = () => {
-    const now = frames[frames.length - 1]?.t ?? 0;
-    const { dot } = fullness(frames, now, look);
-    const { position, zone } = reading.current;
-    return { now, dot, zone, spot: dot && position !== null ? gridSpot(dot, position) : null };
-  };
-  const { now, dot, zone, spot } = place();
-  const text = spot ? fullnessWord(dot, zone) : 'no reading';
-  // Size and weight as their charts say them.
-  const values = (['resonance', 'weight'] as const).flatMap((measure) => {
-    const current = liveValue(runs(frames, measure, now - look.CHART_SECONDS, now, look), now, look);
-    return current ? [`${NAMES[measure].replace('Vocal weight', 'Weight')} ${describe(measure, current.value, false, look).join(', ')}`] : [];
-  });
-  return (
-    <MapPanel
-      heading="A: grid with pitch"
-      text={text}
-      canvas={
-        <Canvas
-          {...canvas}
-          source={frames}
-          label={`Grid with pitch: ${text}`}
-          draw={(ctx, w, h) => {
-            const { now, spot } = place();
-            drawGrid(ctx, w, h, spot, keepTrail(trail.current, frames, now, spot), now, look);
-          }}
-        />
-      }
-    >
-      <p className="credit values">{values.join(' · ') || '\u00a0'}</p>
-      <p className="credit">Adapted from {CREDIT}</p>
-    </MapPanel>
   );
 }
 
@@ -444,11 +399,10 @@ export function App() {
             />
           </div>
         </section>
-        <main ref={charts} className={`charts ${view}${COMPARE ? ' compare' : ''}`} aria-label="Charts" tabIndex={scrolls ? 0 : undefined}>
+        <main ref={charts} className={`charts ${view}`} aria-label="Charts" tabIndex={scrolls ? 0 : undefined}>
           {view === 'fullness' ? (
             <>
-              {COMPARE && <GridMap {...drawing} reading={reading} />}
-              <FullnessMap {...drawing} zone={zone} pitch={COMPARE ? reading : undefined} />
+              <FullnessMap {...drawing} reading={reading} />
               {chart('pitch')}
               {chart('intonation')}
             </>

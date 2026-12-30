@@ -3,7 +3,7 @@ import { expect, type Download, type Locator, type Page } from '@playwright/test
 import { encodeWav } from '../src/clips/recording';
 import * as config from '../src/config';
 import { CLIP_MAX_SECONDS, PRESS_DEBOUNCE_MS } from '../src/config';
-import { button, evenSaved, hide, LANDSCAPE, listen, meter, PHONE, read, test, word } from './page';
+import { button, evenSaved, heartAt, hide, LANDSCAPE, listen, meter, PHONE, read, test, word } from './page';
 
 const finish = (page: Page) => page.getByRole('button', { name: /^Finish \d:\d\d$/ });
 const clips = (page: Page) => page.getByRole('button', { name: /^Clips \(\d+\)$/ });
@@ -900,18 +900,23 @@ test('a clip replays in the Fullness view, placed by its own scales', async ({ p
   // Full by the clip's own scales; by the live ones it would be Overfull. Fem is the clip's own meter reading.
   await expect(page.getByRole('img', { name: /^Fullness map:/ })).toHaveAccessibleName('Fullness map: Full-fem');
   await expect(page.getByRole('region', { name: 'Fullness estimate' })).toContainText('Full-fem');
+  // Right of the middle by its meter reading, and a little low by its own scales; the live ones put it at the top.
+  const at = await heartAt(page, /^Fullness map:/);
+  expect(at.across).toBeGreaterThan(0.6);
+  expect(at.down).toBeGreaterThan(0.5);
+  expect(at.down).toBeLessThan(0.7);
 });
 
 for (const [when, reading, expected] of [
-  // Size 1092.5 and weight 7 put the dot in the middle of the map, which is its andro area.
-  ["takes fem from the meter, though the dot is in the map's andro area", undefined, 'Full-fem'],
-  ['is the fullness alone while the meter is waiting', { status: 'waiting', position: null, zone: null, markers: {} }, 'Full'],
+  // Size 1092.5 and weight 7 are both score 50, andro on their own.
+  ['takes fem from the meter, though size and weight are andro', undefined, 'Full-fem'],
+  ['is no reading while the meter is waiting', { status: 'waiting', position: null, zone: null, markers: {} }, 'no reading'],
 ] as const) {
   test(`the word above the map ${when}`, async ({ page }) => {
     await plant(page, config, { resonance: 1092.5, weight: 7 }, reading);
     await clips(page).click();
     await button(dialog(page), 'Play').click();
-    await expect(button(page, 'Play')).toBeVisible({ timeout: 8000 });
+    await expect(page.getByText('0:02 / 0:02')).toBeVisible({ timeout: 8000 });
     await expect(page.getByRole('img', { name: /^Fullness map:/ })).toHaveAccessibleName(`Fullness map: ${expected}`);
     await expect(page.getByRole('region', { name: 'Fullness estimate' }).locator('.title p')).toHaveText(expected);
   });

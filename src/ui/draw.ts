@@ -1,9 +1,9 @@
 // Canvas drawing. Sizes are CSS pixels; the caller has scaled the context for the screen.
-import { BAND_ALPHA, CHART_PITCH_HZ, FULLNESS_OFF, HELD_ALPHA, TRAIL_SECONDS } from '../config';
+import { BAND_ALPHA, CHART_PITCH_HZ, HELD_ALPHA, TRAIL_SECONDS } from '../config';
 import { LIVE, type Look } from '../look';
-import { valueAt, zoneOf } from '../scoring';
+import { valueAt } from '../scoring';
 import type { Frame, Measure, MeterReading, Zone } from '../types';
-import { chartY, fullness, gridCells, liveValue, METER_PAD, placeMarkers, runs, type GridPoint } from './markers';
+import { chartY, liveValue, mapCells, METER_PAD, placeMarkers, runs, type MapPoint } from './markers';
 
 export const COLORS = {
   page: '#FFF0FE',
@@ -62,7 +62,7 @@ function begin(ctx: CanvasRenderingContext2D, w: number, h: number): void {
   ctx.setLineDash([]);
 }
 
-function heart(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string = COLORS.voice): void {
+function heart(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
   ctx.beginPath();
   ctx.moveTo(x, y + r);
   ctx.bezierCurveTo(x - r * 1.7, y - r * 0.1, x - r * 0.9, y - r * 1.25, x, y - r * 0.45);
@@ -71,7 +71,7 @@ function heart(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, c
   ctx.strokeStyle = COLORS.card;
   ctx.lineWidth = 3;
   ctx.stroke();
-  ctx.fillStyle = color;
+  ctx.fillStyle = COLORS.voice;
   ctx.fill();
 }
 
@@ -153,47 +153,61 @@ export function drawChart(
 }
 
 const MAP_DOT_RADIUS = 8;
-// Where each region's name is centred, as size and weight positions.
-const REGIONS = [
-  ['full-', 'fem', 22, 22],
-  ['full-', 'andro', 50, 50],
-  ['full-', 'masc', 77, 77],
-  ['overfull-', 'fem', 10, 50],
-  ['overfull-', 'andro', 20, 77],
-  ['overfull-', 'masc', 48, 92],
-  ['underfull-', 'fem', 50, 10],
-  ['underfull-', 'andro', 77, 20],
-  ['underfull-', 'masc', 90, 50],
-] as const;
+export const SHORT_ZONE: Record<Zone, string> = { masculine: 'masc', androgynous: 'andro', feminine: 'fem' };
 
-type To = (at: number) => number;
-type Place = [number, number]; // across and up, each 0 to 100
-
-/** The square both maps are drawn in: the largest that leaves room for the axis words. */
-function square(w: number, h: number): { side: number; left: number; top: number; x: To; y: To } {
+/** The fullness map, in the largest square that leaves room for the axis words. */
+export function drawMap(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  spot: MapPoint | null,
+  trail: (MapPoint & { t: number })[][],
+  now: number,
+  look: Look = LIVE,
+): void {
+  begin(ctx, w, h);
   const side = Math.max(0, Math.min(w - WORD_ROW - PLOT_INSET, h - WORD_ROW - PLOT_INSET));
   const left = WORD_ROW + (w - side - WORD_ROW - PLOT_INSET) / 2;
   const top = PLOT_INSET;
-  return { side, left, top, x: (across) => left + (across / 100) * side, y: (up) => top + (1 - up / 100) * side };
-}
+  const x = (across: number): number => left + (across / 100) * side;
+  const y = (up: number): number => top + (1 - up / 100) * side;
+  const cells = mapCells(look).map((c) => ({ ...c, atX: x(c.left), atY: y(c.top), wide: x(c.right) - x(c.left), high: y(c.bottom) - y(c.top) }));
 
-/** Text with a halo, so that the lines under it do not cross its letters. */
-function say(ctx: CanvasRenderingContext2D, text: string, atX: number, atY: number): void {
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(left, top, side, side, PLOT_RADIUS);
+  ctx.clip();
+  ctx.globalAlpha *= BAND_ALPHA;
+  for (const { zone, atX, atY, wide, high } of cells) {
+    if (zone === 'androgynous') continue;
+    ctx.fillStyle = COLORS[zone];
+    ctx.fillRect(atX, atY, wide, high);
+  }
+  ctx.restore();
+  ctx.strokeStyle = COLORS.edge;
+  ctx.lineWidth = 1;
+  for (const { atX, atY, wide, high } of cells) ctx.strokeRect(atX, atY, wide, high);
+
   ctx.textAlign = 'center';
+  ctx.fillStyle = COLORS.text;
   ctx.strokeStyle = COLORS.card;
   ctx.lineWidth = 3;
-  ctx.strokeText(text, atX, atY);
-  ctx.fillText(text, atX, atY);
-}
+  // The longest name, which every column has to hold.
+  const longest = ctx.measureText('underfull-').width;
+  for (const { fullness, zone, atX, atY, wide, high } of cells) {
+    // Smaller only in a column too narrow for it.
+    ctx.font = `700 ${Math.min(TEXT_PX, (TEXT_PX * (wide - 4)) / longest)}px ${FONT_FAMILY}`;
+    [`${fullness.toLowerCase()}-`, SHORT_ZONE[zone]].forEach((text, i) => {
+      const at = [atX + wide / 2, atY + high / 2 + (i - 0.5) * TEXT_PX] as const;
+      // A halo, so that the trail and lines under it do not cross its letters.
+      ctx.strokeText(text, ...at);
+      ctx.fillText(text, ...at);
+    });
+  }
+  ctx.font = `700 ${TEXT_PX}px ${FONT_FAMILY}`;
 
-/** Both axes: each has its end words at the square's ends and its name between them. */
-function axes(
-  ctx: CanvasRenderingContext2D,
-  { side, left, x, y }: ReturnType<typeof square>,
-  across: [string, string, string],
-  up: [string, string, string],
-): void {
-  const axis = ([low, name, high]: [string, string, string], atY: number): void => {
+  /** An axis: its end words at `side`'s ends and its name between them, along a line at height `atY`. */
+  const axis = (low: string, name: string, high: string, atY: number): void => {
     ctx.fillStyle = COLORS.textSecondary;
     ctx.textAlign = 'left';
     ctx.fillText(low, -side / 2, atY);
@@ -205,27 +219,18 @@ function axes(
   };
   ctx.save();
   ctx.translate(x(50), y(0));
-  axis(across, WORD_ROW / 2 + 1);
+  axis('masc', 'Pitch, size and weight', 'fem', WORD_ROW / 2 + 1);
   ctx.restore();
   ctx.save();
   ctx.translate(left, y(50));
   ctx.rotate(-Math.PI / 2);
-  axis(up, -WORD_ROW / 2);
+  axis('light for size', 'Fullness', 'heavy for size', -WORD_ROW / 2);
   ctx.restore();
-}
 
-/** The heart's trail, fainter the older it is. */
-function trailOf(
-  ctx: CanvasRenderingContext2D,
-  runs: (GridPoint & { t: number })[][],
-  now: number,
-  { x, y }: ReturnType<typeof square>,
-  color: string,
-): void {
-  ctx.strokeStyle = ctx.fillStyle = color;
+  ctx.strokeStyle = ctx.fillStyle = COLORS.voice;
   ctx.lineWidth = 3;
-  for (const run of runs) {
-    // Each step is drawn on its own.
+  for (const run of trail) {
+    // Each step is drawn on its own, fainter the older it is.
     for (let i = run.length === 1 ? 0 : 1; i < run.length; i++) {
       const a = run[Math.max(0, i - 1)];
       const b = run[i];
@@ -237,133 +242,6 @@ function trailOf(
     }
   }
   ctx.globalAlpha = 1;
-}
-
-/** The fullness map: size across, weight up. */
-export function drawMap(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  frames: Frame[],
-  now: number,
-  look: Look = LIVE,
-  color: string = COLORS.voice,
-): void {
-  begin(ctx, w, h);
-  const map = square(w, h);
-  const { side, left, top, x, y } = map;
-  const path = (...points: Place[]): void => {
-    ctx.beginPath();
-    for (const [size, weight] of points) ctx.lineTo(x(size), y(weight));
-  };
-
-  const [from, to] = look.ANDROGYNOUS_SCORES;
-  // Twice the along borders: size plus weight on the lines that bound andro.
-  const low = 2 * (100 - to);
-  const high = 2 * (100 - from);
-  ctx.save();
-  ctx.beginPath();
-  ctx.roundRect(left, top, side, side, PLOT_RADIUS);
-  ctx.clip();
-  ctx.globalAlpha *= BAND_ALPHA;
-  ctx.fillStyle = COLORS.feminine;
-  path([0, 0], [low, 0], [0, low]);
-  ctx.fill();
-  ctx.fillStyle = COLORS.masculine;
-  path([100, 100], [high - 100, 100], [100, high - 100]);
-  ctx.fill();
-  ctx.globalAlpha /= BAND_ALPHA;
-  ctx.strokeStyle = COLORS.edge;
-  ctx.lineWidth = 1;
-  for (const line of [
-    [[0, FULLNESS_OFF], [100 - FULLNESS_OFF, 100]],
-    [[FULLNESS_OFF, 0], [100, 100 - FULLNESS_OFF]],
-    [[0, low], [low, 0]],
-    [[high - 100, 100], [100, high - 100]],
-  ] as Place[][]) {
-    path(...line);
-    ctx.stroke();
-  }
-  ctx.restore();
-  ctx.strokeStyle = COLORS.edge;
-  ctx.beginPath();
-  ctx.roundRect(left, top, side, side, PLOT_RADIUS);
-  ctx.stroke();
-  ctx.strokeStyle = COLORS.textSecondary;
-  path([0, 0], [100, 100]);
-  ctx.stroke();
-
-  ctx.textAlign = 'center';
-  ctx.fillStyle = COLORS.textSecondary;
-  ctx.save();
-  ctx.translate(x(36), y(36));
-  ctx.rotate(-Math.PI / 4);
-  say(ctx, 'full voice', 0, -TEXT_PX / 2 - 2);
-  ctx.restore();
-  ctx.fillStyle = COLORS.text;
-  for (const [first, second, size, weight] of REGIONS) {
-    say(ctx, first, x(size), y(weight) - TEXT_PX / 2);
-    say(ctx, second, x(size), y(weight) + TEXT_PX / 2);
-  }
-
-  axes(ctx, map, ['small', 'Size', 'large'], ['light', 'Weight', 'heavy']);
-
-  const { dot, trail } = fullness(frames, now, look);
-  trailOf(ctx, trail.map((run) => run.map((p) => ({ t: p.t, across: p.size, up: p.weight }))), now, map, color);
-  if (dot) heart(ctx, x(dot.size), y(dot.weight), MAP_DOT_RADIUS, color);
-  ctx.restore();
-}
-
-// Temporary, for the ?compare trial.
-
-/** Map B's heart by pitch: darker than the zone colors, which would vanish on the tinted corners. */
-const PITCH_HEART: Record<Zone, string> = { masculine: '#3B5BDB', androgynous: '#857A91', feminine: '#D6249F' };
-
-/** `score` is the meter's pitch marker. */
-export function pitchColor(score: number | undefined, look: Look = LIVE): string {
-  return score === undefined ? COLORS.voice : PITCH_HEART[zoneOf(score, look)];
-}
-
-const CELL_ZONES: Record<Zone, string> = { masculine: 'masc', androgynous: 'andro', feminine: 'fem' };
-
-/** Map A: the meter across, weight less size up. */
-export function drawGrid(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  spot: GridPoint | null,
-  trail: (GridPoint & { t: number })[][],
-  now: number,
-  look: Look = LIVE,
-): void {
-  begin(ctx, w, h);
-  const map = square(w, h);
-  const { side, left, top, x, y } = map;
-  const cells = gridCells(look);
-  ctx.save();
-  ctx.beginPath();
-  ctx.roundRect(left, top, side, side, PLOT_RADIUS);
-  ctx.clip();
-  ctx.globalAlpha *= BAND_ALPHA;
-  for (const cell of cells) {
-    if (cell.zone === 'androgynous') continue;
-    ctx.fillStyle = COLORS[cell.zone];
-    ctx.fillRect(x(cell.left), y(cell.top), x(cell.right) - x(cell.left), y(cell.bottom) - y(cell.top));
-  }
-  ctx.restore();
-  ctx.strokeStyle = COLORS.edge;
-  ctx.lineWidth = 1;
-  for (const cell of cells) ctx.strokeRect(x(cell.left), y(cell.top), x(cell.right) - x(cell.left), y(cell.bottom) - y(cell.top));
-
-  ctx.fillStyle = COLORS.text;
-  for (const cell of cells) {
-    const atX = x((cell.left + cell.right) / 2);
-    const atY = y((cell.bottom + cell.top) / 2);
-    say(ctx, `${cell.fullness.toLowerCase()}-`, atX, atY - TEXT_PX / 2);
-    say(ctx, CELL_ZONES[cell.zone], atX, atY + TEXT_PX / 2);
-  }
-  axes(ctx, map, ['masc', 'Pitch, size and weight', 'fem'], ['light for size', 'Fullness', 'heavy for size']);
-  trailOf(ctx, trail, now, map, COLORS.voice);
   if (spot) heart(ctx, x(spot.across), y(spot.up), MAP_DOT_RADIUS);
   ctx.restore();
 }

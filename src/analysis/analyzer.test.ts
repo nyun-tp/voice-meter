@@ -368,7 +368,7 @@ describe('size in a room', () => {
       const { position, status } = meter.read();
       if (position !== null && last !== null && status === 'live') largest = Math.max(largest, Math.abs(position - last));
       last = position;
-      if (frame.voiced && frame.t > 1.5 && frame.t < 8) expect(fullness(frames.slice(0, i + 1), frame.t).dot).not.toBeNull();
+      if (frame.voiced && frame.t > 1.5 && frame.t < 8) expect(fullness(frames.slice(0, i + 1), frame.t)).not.toBeNull();
     });
     expect(frames.some((f) => f.voiced && f.resonance === null && f.t > 8)).toBe(true); // size did go
     expect(largest).toBeLessThanOrEqual(1);

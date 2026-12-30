@@ -120,32 +120,21 @@ export function liveValue(split: Point[][], now: number, look: Look = LIVE): Poi
   return point && now - point.t < look.HOLD_AFTER_S - ROUNDING_S ? point : null;
 }
 
-/** A place on the fullness map, each way 0 (small, light) to 100 (large, heavy). */
+/** A voice's size and weight, each 0 (small, light) to 100 (large, heavy). */
 export interface Spot {
   size: number;
   weight: number;
 }
 
-/** The fullness map's dot and trail at `now`. The dot is where the two charts' live values are; both are needed. */
-export function fullness(
-  frames: Frame[],
-  now: number,
-  look: Look = LIVE,
-): { dot: Spot | null; trail: (Spot & { t: number })[][] } {
-  const position = (measure: 'resonance' | 'weight', value: number): number => 100 - score(measure, value, look);
-  const live = (measure: 'resonance' | 'weight') =>
-    liveValue(runs(frames, measure, now - look.CHART_SECONDS, now, look), now, look);
-  const size = live('resonance');
-  const weight = live('weight');
-  const dot = size && weight ? { size: position('resonance', size.value), weight: position('weight', weight.value) } : null;
-  // Only frames with both, so that the two split into the same runs.
-  const both = frames.map((f) => (f.resonance === null || f.weight === null ? { ...f, resonance: null, weight: null } : f));
-  const from = now - TRAIL_SECONDS - ROUNDING_S;
-  const weights = runs(both, 'weight', from, now, look);
-  const trail = runs(both, 'resonance', from, now, look).map((run, i) =>
-    run.map(({ t, value }, j) => ({ t, size: position('resonance', value), weight: position('weight', weights[i][j].value) })),
-  );
-  return { dot, trail };
+/** Where the two charts' live values are at `now`; both are needed. */
+export function fullness(frames: Frame[], now: number, look: Look = LIVE): Spot | null {
+  const position = (measure: 'resonance' | 'weight'): number | null => {
+    const live = liveValue(runs(frames, measure, now - look.CHART_SECONDS, now, look), now, look);
+    return live && 100 - score(measure, live.value, look);
+  };
+  const size = position('resonance');
+  const weight = position('weight');
+  return size === null || weight === null ? null : { size, weight };
 }
 
 /** Whether there is voice and it has gone SIZE_LOST_S without a size; `frames` are in time order. */
@@ -167,22 +156,22 @@ export function sizeLost(frames: Frame[]): boolean {
   return voiced * PITCH_STEP_S >= SIZE_LOST_S;
 }
 
-// Temporary, for the ?compare trial: map A has the meter across and weight less size up.
-const GRID_REACH = 3 * FULLNESS_OFF; // past this each way a voice sits at the edge
+// The fullness map: the meter's position across, weight less size up.
+const MAP_REACH = 3 * FULLNESS_OFF; // past this each way a voice sits at the edge
 
-/** A place on map A, each way 0 to 100: `across` is the meter's position, `up` runs from underfull to overfull. */
-export interface GridPoint {
+/** A place on the map, each way 0 to 100: `across` is masculine to feminine, `up` underfull to overfull. */
+export interface MapPoint {
   across: number;
   up: number;
 }
 
-const gridUp = (off: number): number => 50 + (Math.max(-GRID_REACH, Math.min(GRID_REACH, off)) / GRID_REACH) * 50;
+const mapUp = (off: number): number => 50 + (Math.max(-MAP_REACH, Math.min(MAP_REACH, off)) / MAP_REACH) * 50;
 
-export function gridSpot(dot: Spot, position: number): GridPoint {
-  return { across: position, up: gridUp(dot.weight - dot.size) };
+export function mapSpot(dot: Spot, position: number): MapPoint {
+  return { across: position, up: mapUp(dot.weight - dot.size) };
 }
 
-export interface GridCell {
+export interface MapCell {
   fullness: ReturnType<typeof fullnessOf>;
   zone: Zone;
   left: number;
@@ -191,27 +180,27 @@ export interface GridCell {
   top: number;
 }
 
-export function gridCells(look: Look = LIVE): GridCell[] {
+export function mapCells(look: Look = LIVE): MapCell[] {
   const [from, to] = look.ANDROGYNOUS_SCORES;
   const columns = [['masculine', 0, from], ['androgynous', from, to], ['feminine', to, 100]] as const;
   const rows = [
-    ['Overfull', gridUp(FULLNESS_OFF), 100],
-    ['Full', gridUp(-FULLNESS_OFF), gridUp(FULLNESS_OFF)],
-    ['Underfull', 0, gridUp(-FULLNESS_OFF)],
+    ['Overfull', mapUp(FULLNESS_OFF), 100],
+    ['Full', mapUp(-FULLNESS_OFF), mapUp(FULLNESS_OFF)],
+    ['Underfull', 0, mapUp(-FULLNESS_OFF)],
   ] as const;
   return rows.flatMap(([fullness, bottom, top]) =>
     columns.map(([zone, left, right]) => ({ fullness, zone, left, right, bottom, top })),
   );
 }
 
-/** Where map A's heart has been: the meter's past positions are not kept with the frames. */
-export interface GridTrail {
+/** Where the heart has been: the meter's past positions are not kept with the frames. */
+export interface Trail {
   source: Frame[] | null;
-  points: { t: number; at: GridPoint | null }[];
+  points: { t: number; at: MapPoint | null }[];
 }
 
 /** Notes where the heart is at `t`, and gives the last TRAIL_SECONDS in unbroken runs. */
-export function keepTrail(trail: GridTrail, source: Frame[], t: number, at: GridPoint | null): (GridPoint & { t: number })[][] {
+export function keepTrail(trail: Trail, source: Frame[], t: number, at: MapPoint | null): (MapPoint & { t: number })[][] {
   const last = trail.points[trail.points.length - 1];
   // Another clip or session has its own frames; a replay begun again goes back in time.
   if (trail.source !== source || (last && t < last.t)) trail.points = [];
@@ -219,7 +208,7 @@ export function keepTrail(trail: GridTrail, source: Frame[], t: number, at: Grid
   trail.source = source;
   trail.points.push({ t, at });
   while (trail.points[0].t < t - TRAIL_SECONDS - ROUNDING_S) trail.points.shift();
-  const runs: (GridPoint & { t: number })[][] = [[]];
+  const runs: (MapPoint & { t: number })[][] = [[]];
   for (const point of trail.points) {
     if (point.at) runs[runs.length - 1].push({ t: point.t, ...point.at });
     else runs.push([]);

@@ -91,7 +91,7 @@ test('with nothing saved the Fullness view is shown, first in the switch', async
   await expect(page.getByRole('group', { name: 'View' }).getByRole('button')).toHaveText(['Fullness', 'Even', 'Pitch focus']);
   await expect(button(page, 'Fullness')).toHaveAttribute('aria-pressed', 'true');
   await expect(map(page)).toContainText('no reading');
-  await expect(map(page)).toContainText('After the Fullness Chart by Clover Grigsby and Zheanna Erose');
+  await expect(map(page)).toContainText('Adapted from the Fullness Chart by Clover Grigsby and Zheanna Erose');
   await expect(page.getByRole('img', { name: 'Fullness map: no reading' })).toBeVisible();
   await expect(page.getByRole('main').getByRole('heading')).toHaveText(['Fullness estimate', 'Pitch', 'Intonation']);
 });
@@ -99,33 +99,29 @@ test('with nothing saved the Fullness view is shown, first in the switch', async
 test('the Fullness view says the region, and keeps it after Stop', async ({ page }) => {
   await read(page);
   await expect(map(page).locator('.title p')).toHaveText(REGION);
+  await expect(map(page)).toContainText(/Size \d+ Hz spacing, \w+ · Weight -?\d+ dB, \w+/);
   const region = await map(page).locator('.title p').innerText();
   await expect(page.getByRole('img', { name: /^Fullness map:/ })).toHaveAccessibleName(`Fullness map: ${region}`);
   await button(page, 'Stop').click();
   await expect(map(page).locator('.title p')).toHaveText(REGION);
 });
 
-for (const [voice, region, where, left, top] of [
-  ['smallHeavy', 'Overfull', 'upper left', true, true],
-  ['largeLight', 'Underfull', 'lower right', false, false],
+for (const [voice, region, zone, where] of [
+  ['smallHeavy', 'Overfull', 'fem', 'top right'],
+  ['largeLight', 'Underfull', 'masc', 'bottom left'],
 ] as const) {
-  test(`a ${voice} voice reads ${region}, with the heart ${where}`, async ({ baseURL, errors }) => {
+  test(`a ${voice} voice reads ${region}-${zone}, with the heart ${where}`, async ({ baseURL, errors }) => {
     const browser = await chromium.launch({ args: fakeMic(voice) });
     try {
       const page = await browser.newPage({ baseURL });
       watch(page, errors);
       await listen(page);
-      await expect(map(page).locator('.title p')).toHaveText(new RegExp(`^${region}-`), { timeout: 8000 });
-      await expect(word(page)).toHaveText(/^(Feminine|Androgynous|Masculine)$/);
+      await expect(map(page).locator('.title p')).toHaveText(`${region}-${zone}`, { timeout: 8000 });
       await button(page, 'Stop').click();
-      // These voices sit in the map's andro area and the meter says otherwise; the word follows the meter.
-      const zone = await word(page).innerText();
-      expect(zone).not.toBe('Androgynous');
-      await expect(map(page).locator('.title p')).toHaveText(`${region}-${zone === 'Feminine' ? 'fem' : 'masc'}`);
       const at = await heartAt(page, /^Fullness map:/);
-      // Well to one side of the middle, so that a heart merely near it does not pass.
-      expect(left ? at.across : 1 - at.across, `across ${at.across}`).toBeLessThan(0.35);
-      expect(top ? at.down : 1 - at.down, `down ${at.down}`).toBeLessThan(0.35);
+      // Well inside the outer column and row, so that a heart merely near the middle does not pass.
+      expect(zone === 'fem' ? 1 - at.across : at.across, `across ${at.across}`).toBeLessThan(0.4);
+      expect(region === 'Overfull' ? at.down : 1 - at.down, `down ${at.down}`).toBeLessThan(0.4);
     } finally {
       await browser.close();
     }
@@ -141,7 +137,7 @@ test('a saved view is kept', async ({ page }) => {
   }
 });
 
-for (const [width, height] of [[320, 568], [390, 844], [1280, 800]]) {
+for (const [width, height] of [[320, 568], [320, 664], [390, 844], [1280, 800]]) {
   test(`the Fullness view fits across at ${width}x${height}, with a square map`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await read(page);
@@ -158,6 +154,13 @@ for (const [width, height] of [[320, 568], [390, 844], [1280, 800]]) {
   });
 }
 
+test('the whole map shows on a phone on its side', async ({ page }) => {
+  await page.setViewportSize(LANDSCAPE);
+  await read(page);
+  const plot = (await page.getByRole('img', { name: /^Fullness map:/ }).boundingBox())!;
+  expect(plot.y + plot.height).toBeLessThanOrEqual(LANDSCAPE.height);
+});
+
 test('high voice reads Feminine, low voice reads Masculine', async ({ page, baseURL, errors }) => {
   await read(page);
   const browser = await chromium.launch({ args: fakeMic('low') });
@@ -166,6 +169,9 @@ test('high voice reads Feminine, low voice reads Masculine', async ({ page, base
     watch(low, errors);
     await listen(low);
     await expect(word(low)).toHaveText('Masculine', { timeout: 5000 });
+    await expect(map(low).locator('.title p')).toHaveText(/-masc$/);
+    await button(low, 'Stop').click();
+    expect((await heartAt(low, /^Fullness map:/)).across).toBeLessThan(0.4); // the masculine column
   } finally {
     await browser.close();
   }
