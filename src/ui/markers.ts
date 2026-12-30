@@ -1,5 +1,6 @@
 // Where things go, with no canvas and no DOM.
 import {
+  FULLNESS_OFF,
   CHART_PITCH_HZ,
   MEDIAN_FORGET_AFTER_S,
   PITCH_STEP_S,
@@ -8,8 +9,8 @@ import {
   TRAIL_SECONDS,
 } from '../config';
 import { LIVE, type Look } from '../look';
-import { score } from '../scoring';
-import type { Frame, Measure, MeterReading } from '../types';
+import { score, type fullnessOf } from '../scoring';
+import type { Frame, Measure, MeterReading, Zone } from '../types';
 
 export const METER_PAD = 12; // meter track inset, room for half a heart
 const LABEL_GAP = 8;
@@ -164,4 +165,64 @@ export function sizeLost(frames: Frame[]): boolean {
     }
   }
   return voiced * PITCH_STEP_S >= SIZE_LOST_S;
+}
+
+// Temporary, for the ?compare trial: map A has the meter across and weight less size up.
+const GRID_REACH = 3 * FULLNESS_OFF; // past this each way a voice sits at the edge
+
+/** A place on map A, each way 0 to 100: `across` is the meter's position, `up` runs from underfull to overfull. */
+export interface GridPoint {
+  across: number;
+  up: number;
+}
+
+const gridUp = (off: number): number => 50 + (Math.max(-GRID_REACH, Math.min(GRID_REACH, off)) / GRID_REACH) * 50;
+
+export function gridSpot(dot: Spot, position: number): GridPoint {
+  return { across: position, up: gridUp(dot.weight - dot.size) };
+}
+
+export interface GridCell {
+  fullness: ReturnType<typeof fullnessOf>;
+  zone: Zone;
+  left: number;
+  right: number;
+  bottom: number;
+  top: number;
+}
+
+export function gridCells(look: Look = LIVE): GridCell[] {
+  const [from, to] = look.ANDROGYNOUS_SCORES;
+  const columns = [['masculine', 0, from], ['androgynous', from, to], ['feminine', to, 100]] as const;
+  const rows = [
+    ['Overfull', gridUp(FULLNESS_OFF), 100],
+    ['Full', gridUp(-FULLNESS_OFF), gridUp(FULLNESS_OFF)],
+    ['Underfull', 0, gridUp(-FULLNESS_OFF)],
+  ] as const;
+  return rows.flatMap(([fullness, bottom, top]) =>
+    columns.map(([zone, left, right]) => ({ fullness, zone, left, right, bottom, top })),
+  );
+}
+
+/** Where map A's heart has been: the meter's past positions are not kept with the frames. */
+export interface GridTrail {
+  source: Frame[] | null;
+  points: { t: number; at: GridPoint | null }[];
+}
+
+/** Notes where the heart is at `t`, and gives the last TRAIL_SECONDS in unbroken runs. */
+export function keepTrail(trail: GridTrail, source: Frame[], t: number, at: GridPoint | null): (GridPoint & { t: number })[][] {
+  const last = trail.points[trail.points.length - 1];
+  // Another clip or session has its own frames; a replay begun again goes back in time.
+  if (trail.source !== source || (last && t < last.t)) trail.points = [];
+  else if (last?.t === t) trail.points.pop();
+  trail.source = source;
+  trail.points.push({ t, at });
+  while (trail.points[0].t < t - TRAIL_SECONDS - ROUNDING_S) trail.points.shift();
+  const runs: (GridPoint & { t: number })[][] = [[]];
+  for (const point of trail.points) {
+    if (point.at) runs[runs.length - 1].push({ t: point.t, ...point.at });
+    else runs.push([]);
+  }
+  return runs.filter((run) => run.length);
 }

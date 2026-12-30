@@ -55,3 +55,20 @@ export const hide = (page: Page) =>
     Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
     document.dispatchEvent(new Event('visibilitychange'));
   });
+
+/** Where a map's heart is, each way from 0 (left, top) to 1: the middle of the pixels in the voice's own colour. */
+export const heartAt = (page: Page, name: RegExp) =>
+  page.getByRole('img', { name }).evaluate((canvas: HTMLCanvasElement) => {
+    const { width, height } = canvas;
+    const { data } = canvas.getContext('2d')!.getImageData(0, 0, width, height);
+    let n = 0;
+    let across = 0;
+    let down = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (Math.abs(data[i] - 0xa8) + Math.abs(data[i + 1] - 0x1a) + Math.abs(data[i + 2] - 0x9a) > 12) continue;
+      n++;
+      across += (i / 4) % width;
+      down += Math.floor(i / 4 / width);
+    }
+    return { across: across / n / width, down: down / n / height };
+  });

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { chromium, expect, type Page } from '@playwright/test';
 import { PRESS_DEBOUNCE_MS } from '../src/config';
-import { button, evenSaved, expected, hide, LANDSCAPE, listen, meter, PHONE, read, test, watch, word } from './page';
+import { button, evenSaved, heartAt, expected, hide, LANDSCAPE, listen, meter, PHONE, read, test, watch, word } from './page';
 import { fakeMic } from './voices';
 
 const pitchCard = (page: Page) => page.getByRole('region', { name: 'Pitch', exact: true });
@@ -105,23 +105,6 @@ test('the Fullness view says the region, and keeps it after Stop', async ({ page
   await expect(map(page).locator('.title p')).toHaveText(REGION);
 });
 
-/** Where the map's heart is, each way from 0 (left, top) to 1: the middle of the pixels in the voice's own colour. */
-const heartAt = (page: Page) =>
-  page.getByRole('img', { name: /^Fullness map:/ }).evaluate((canvas: HTMLCanvasElement) => {
-    const { width, height } = canvas;
-    const { data } = canvas.getContext('2d')!.getImageData(0, 0, width, height);
-    let n = 0;
-    let across = 0;
-    let down = 0;
-    for (let i = 0; i < data.length; i += 4) {
-      if (Math.abs(data[i] - 0xa8) + Math.abs(data[i + 1] - 0x1a) + Math.abs(data[i + 2] - 0x9a) > 12) continue;
-      n++;
-      across += (i / 4) % width;
-      down += Math.floor(i / 4 / width);
-    }
-    return { across: across / n / width, down: down / n / height };
-  });
-
 for (const [voice, region, where, left, top] of [
   ['smallHeavy', 'Overfull', 'upper left', true, true],
   ['largeLight', 'Underfull', 'lower right', false, false],
@@ -139,7 +122,7 @@ for (const [voice, region, where, left, top] of [
       const zone = await word(page).innerText();
       expect(zone).not.toBe('Androgynous');
       await expect(map(page).locator('.title p')).toHaveText(`${region}-${zone === 'Feminine' ? 'fem' : 'masc'}`);
-      const at = await heartAt(page);
+      const at = await heartAt(page, /^Fullness map:/);
       // Well to one side of the middle, so that a heart merely near it does not pass.
       expect(left ? at.across : 1 - at.across, `across ${at.across}`).toBeLessThan(0.35);
       expect(top ? at.down : 1 - at.down, `down ${at.down}`).toBeLessThan(0.35);
