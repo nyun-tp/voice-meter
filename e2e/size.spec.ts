@@ -7,7 +7,9 @@ import { PRESS_DEBOUNCE_MS } from '../src/config';
 const WEIGHTS = '**/trial/resonance-p1-a.bin';
 const REAL = 'public/trial/resonance-p1-a.bin';
 const SENTENCES: string[] = JSON.parse(readFileSync('src/sentences.json', 'utf8'));
-const LONGEST = SENTENCES.reduce((best, s, at) => (s.length > SENTENCES[best].length ? at : best), 0);
+/** The five sentences of block `b`, of the 144. */
+const five = (b: number) => SENTENCES.slice(5 * b, 5 * b + 5);
+const LONGEST = Array.from({ length: 144 }, (_, b) => b).reduce((a, b) => (five(b).join('').length > five(a).join('').length ? b : a));
 const NAME = 'Dark to bright';
 const panel = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
 const ink = (page: Page, name: string) =>
@@ -26,57 +28,70 @@ test('?size shows one panel, dark to bright, moving, beside the meter', async ({
   await expect(page.getByRole('main').getByRole('heading')).toHaveText([NAME]);
   const own = panel(page, NAME);
   await expect(own).toContainText(/(your normal|brighter than your normal|darker than your normal), \d+ of 100/, {
-    timeout: 10_000,
+    timeout: 15_000,
   });
   await expect(own.getByRole('img')).toHaveAccessibleName(/^Dark to bright chart: .*your normal, \d+ of 100$/);
   const before = await ink(page, NAME);
   await expect.poll(() => ink(page, NAME)).not.toBe(before);
   await expect(own).not.toContainText('Hz');
   await expect(page.getByRole('main')).toContainText(
-    'The middle is your normal voice. Compare the same sentence each time: other words, or a held vowel, can move the line on their own.',
+    'The middle is your normal voice. Say the same sentences each time: other words, or a held vowel, can move the line on their own.',
   );
   await expect(meter(page)).toBeVisible();
 });
 
-const say = (at: number) => [
-  `Say “${SENTENCES[at]}” in your normal voice to better calibrate dark and bright`,
-  'Repeat it until the chart appears.',
-];
-const COMPARE = 'Now say it darker or brighter:';
-const prompt = (page: Page) => panel(page, NAME).locator('.say > div:not(.off) p');
+const SAY = 'Say these in your normal voice to better calibrate dark and bright';
+const COMPARE = 'Now say the same five darker or brighter:';
+const HINT = "The chart appears once it has heard enough. If it hasn't by the end, start again from 1.";
 
-/** Makes the page's next random pick be sentence `at`; call before loading, or again on the page. */
-const pickAt = (at: number) => `Math.random = () => ${(at + 0.5) / SENTENCES.length}`;
+/** What the panel asks for, and whether it is still waiting to learn. */
+async function asks(page: Page, block: number, lead = SAY): Promise<void> {
+  const own = panel(page, NAME);
+  await expect(own.locator('.lead p:not(.off)')).toHaveText(lead);
+  await expect(own.locator('ol li')).toHaveText(five(block));
+  await expect(own.getByText(HINT)).toBeVisible({ visible: lead === SAY });
+}
 
-test('one sentence stays through learning and comparing, and a new one comes when asked', async ({ page }) => {
+/** Makes the page's next random pick be block `b`; call before loading, or again on the page. */
+const pickAt = (b: number) => `Math.random = () => ${(b + 0.5) / 144}`;
+
+test('five sentences stay through learning and comparing, and new ones come at a Stop or when asked', async ({ page }) => {
   test.skip(!existsSync(REAL), `needs the network's weights at ${REAL}`);
   const own = panel(page, NAME);
   const again = button(own, 'Set normal again');
+  const press = async (name: 'Start' | 'Stop') => {
+    await page.waitForTimeout(PRESS_DEBOUNCE_MS + 50); // or it counts as part of the press before
+    await button(page, name).click();
+  };
+  const learned = () => expect(own).toContainText(/(your normal|than your normal), \d+ of 100/, { timeout: 15_000 });
   await page.addInitScript(pickAt(0));
   await page.goto('./?size');
-  await expect(prompt(page)).toHaveText(say(0));
+  await asks(page, 0);
   await expect(again).toBeDisabled();
-  await page.evaluate(pickAt(100));
-  await button(page, 'Start').click();
+  await page.evaluate(pickAt(1));
+  await press('Start');
   await expect(word(page)).toHaveText('Feminine', { timeout: 5000 });
-  await expect(prompt(page)).toHaveText(say(0));
+  await asks(page, 0);
   await expect(own.locator('canvas')).toHaveCount(0);
-  await expect(own).toContainText(/(your normal|than your normal), \d+ of 100/, { timeout: 10_000 });
+  await learned();
   await expect(own.locator('canvas')).toBeVisible();
-  await expect(prompt(page)).toHaveText([COMPARE, SENTENCES[0]]);
+  await asks(page, 0, COMPARE);
   await again.focus();
   await page.keyboard.press('Enter');
-  await expect(prompt(page)).toHaveText(say(100));
-  await expect(own).toContainText('no reading');
-  await expect(own).toContainText(/\d+ of 100/, { timeout: 10_000 });
-  await expect(prompt(page)).toHaveText([COMPARE, SENTENCES[100]]);
-  await button(page, 'Stop').click();
+  await asks(page, 1);
+  await learned();
+  await asks(page, 1, COMPARE);
+  await page.evaluate(pickAt(2));
+  await press('Stop');
   await expect(again).toBeDisabled();
-  await expect(prompt(page)).toHaveText([COMPARE, SENTENCES[100]]);
-  await page.evaluate(pickAt(200));
-  await page.waitForTimeout(PRESS_DEBOUNCE_MS + 50); // or Start counts as part of the Stop
-  await button(page, 'Start').click();
-  await expect(prompt(page)).toHaveText(say(200));
+  await asks(page, 2); // ready for the next Start, beside the last chart
+  await expect(own.locator('canvas')).toBeVisible();
+  await page.evaluate(pickAt(3));
+  await press('Start');
+  await expect(button(page, 'Stop')).toBeVisible();
+  await asks(page, 2);
+  await press('Stop'); // before anything was learned
+  await asks(page, 3);
 });
 
 for (const [width, height] of [[320, 568], [1280, 800]]) {
@@ -84,11 +99,16 @@ test(`the one panel fits and takes the full width at ${width} wide`, async ({ pa
   await page.setViewportSize({ width, height });
   await page.addInitScript(pickAt(LONGEST));
   await start(page);
-  await expect(prompt(page)).toHaveText(say(LONGEST));
-  await expect(prompt(page).first().locator('em')).toHaveText('normal');
-  // It can be read without scrolling.
-  const at = (await prompt(page).first().locator('.sentence').boundingBox())!;
-  expect(at.y + at.height).toBeLessThanOrEqual(height);
+  await asks(page, LONGEST);
+  await expect(panel(page, NAME).locator('.lead em:visible')).toHaveText('normal');
+  const size = await panel(page, NAME).locator('ol li').first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  expect(size).toBeGreaterThanOrEqual(15);
+  // The sentences come before the chart, and on a desktop window nothing needs a scroll.
+  const list = (await panel(page, NAME).locator('.say').boundingBox())!;
+  expect(list.y + list.height).toBeLessThanOrEqual((await panel(page, NAME).locator('.plot').boundingBox())!.y);
+  if (width === 1280) {
+    expect(await page.getByRole('main').evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+  }
   const own = panel(page, NAME);
   const check = async (): Promise<number> => {
     const card = (await own.boundingBox())!;
@@ -105,7 +125,7 @@ test(`the one panel fits and takes the full width at ${width} wide`, async ({ pa
   if (!existsSync(REAL)) return;
   const words = await own.locator('.say').boundingBox();
   const under = await button(own, 'Set normal again').boundingBox();
-  await expect(own).toContainText(/\d+ of 100/, { timeout: 10_000 });
+  await expect(own).toContainText(/\d+ of 100/, { timeout: 15_000 });
   expect(await check()).toBe(learning); // nothing moves when the chart arrives
   expect(await own.locator('.say').boundingBox()).toEqual(words);
   expect(await button(own, 'Set normal again').boundingBox()).toEqual(under);
@@ -117,7 +137,7 @@ test('without the model file the new panel says so and the rest works', async ({
   await page.context().route(WEIGHTS, (route) => route.fulfill({ status: 404, body: '' }));
   await start(page);
   await expect(panel(page, NAME)).toContainText("The trial's model file is missing");
-  await expect(prompt(page)).toHaveCount(0);
+  await expect(panel(page, NAME).locator('ol')).toHaveCount(0);
   await expect(page.getByRole('main').getByRole('heading')).toHaveText([NAME]);
   await button(page, 'Record').click();
   await page.waitForTimeout(1500);
@@ -125,7 +145,7 @@ test('without the model file the new panel says so and the rest works', async ({
   await button(page, 'Clips (1)').click();
   await button(page, 'Play').click();
   await expect(panel(page, NAME)).toContainText('Live only');
-  await expect(prompt(page)).toHaveCount(0);
+  await expect(panel(page, NAME).locator('ol')).toHaveCount(0);
 });
 
 test('without ?size nothing of the trial is fetched', async ({ page }) => {

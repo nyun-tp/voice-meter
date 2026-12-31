@@ -7,16 +7,21 @@ import type { FromTrial } from './sizeWorker';
 
 export const SIZE_TRIAL = typeof location !== 'undefined' && new URLSearchParams(location.search).has('size');
 
-/** One sentence at random, to be read while your normal is learned and again to compare against it. */
-const sentence = (): string => SENTENCES[Math.floor(Math.random() * SENTENCES.length)];
+/** Five sentences in a row from a random block of five, to be read while your normal is learned and again after. */
+function five(): string[] {
+  const at = 5 * Math.floor((Math.random() * SENTENCES.length) / 5);
+  return SENTENCES.slice(at, at + 5);
+}
 
 export const heard = {
   points: [] as Frame[], // the last CHART_SECONDS, with a position in place of the resonance
   missing: false, // the weights could not be loaded
   learned: false, // your normal is known
-  prompt: sentence(), // never changes under someone reading: only when asked, or at a Start after learning
+  prompt: five(), // never changes under someone reading: only when asked, or when listening ends
+  next(): void {
+    this.prompt = five();
+  },
   reset(): void {
-    if (this.learned) this.prompt = sentence();
     this.points = [];
     this.missing = false;
     this.learned = false;
@@ -26,7 +31,7 @@ export const heard = {
       this.missing = true;
       return;
     }
-    if (this.learned && !message.learned) this.prompt = sentence(); // "Set normal again"
+    if (this.learned && !message.learned) this.next(); // "Set normal again"
     this.learned = message.learned;
     // Positions against an old normal say nothing about the new one.
     if (!message.learned) {

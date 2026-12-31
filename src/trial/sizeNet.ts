@@ -21,7 +21,7 @@ const LOWPASS_HZ = 7400;
 const LOWPASS_HALF_WIDTH_S = 0.002;
 const LINE_STEPS = 75; // the live line averages the latest 1.5 s of voice,
 const LINE_MIN_STEPS = 20; // and is shown from this many steps on
-const NORMAL_STEPS = 200; // your normal voice is the mean of the first 4 s of voice
+const NORMAL_STEPS = 250; // your normal voice is the mean of the first 5 s of voice
 // In ln x 100: this far from your normal reaches an end of the scale,
 const HALF_SCALE = 9.5;
 const NORMAL_HALF_BAND = 2; // and this far either way still counts as your normal

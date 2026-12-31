@@ -145,10 +145,10 @@ describe('live line', () => {
     expect(live.value()).toBeCloseTo(120);
   });
 
-  it('learns your normal from the first 200 counting steps, and no others', () => {
+  it('learns your normal from the first 250 counting steps, and no others', () => {
     const live = line();
-    let t = feed(live, 100, 0.1);
-    t = feed(live, 99, 0.3, t);
+    let t = feed(live, 125, 0.1);
+    t = feed(live, 124, 0.3, t);
     expect(live.normal).toBeNull();
     t = feed(live, 1, 0.3, t);
     expect(live.normal).toBeCloseTo(40);
@@ -158,7 +158,7 @@ describe('live line', () => {
 
   it('keeps your normal through a silence over 5 s, also half learned', () => {
     const live = line();
-    feed(live, 80, 0.3, feed(live, 120, 0.1) + 10);
+    feed(live, 100, 0.3, feed(live, 150, 0.1) + 10);
     expect(live.normal).toBeCloseTo(36);
     feed(live, 20, 0.5, 100);
     expect(live.normal).toBeCloseTo(36);
@@ -166,11 +166,11 @@ describe('live line', () => {
 
   it('learns again when asked, while the line goes on', () => {
     const live = line();
-    let t = feed(live, 200, 0.1);
+    let t = feed(live, 250, 0.1);
     live.relearn();
     expect(live.normal).toBeNull();
     expect(live.value()).toBeCloseTo(20);
-    t = feed(live, 199, 0.3, t);
+    t = feed(live, 249, 0.3, t);
     expect(live.normal).toBeNull();
     feed(live, 1, 0.3, t);
     expect(live.normal).toBeCloseTo(60);
@@ -223,26 +223,28 @@ describe('sentences to read', () => {
     expect(SENTENCES[719]).toBe('When you hear the bell, come quickly.');
   });
 
-  it('give one at random, which stays through learning and comparing', () => {
+  it('give five in a row, new at a Stop or when asked, and at no other time', () => {
+    const five = (at: number) => SENTENCES.slice(at, at + 5);
     const random = vi.spyOn(Math, 'random').mockReturnValue(0);
-    learn(true);
-    heard.reset(); // a Start after your normal was learned: a new one
-    expect(heard.prompt).toBe(SENTENCES[0]);
+    heard.next(); // a Stop
+    expect(heard.prompt).toEqual(five(0));
     random.mockReturnValue(0.9999999);
-    learn(false);
-    heard.reset(); // a Start with nothing learned: the one on screen
+    heard.reset(); // a Start
     learn(false);
     learn(true);
     learn(true);
-    expect(heard.prompt).toBe(SENTENCES[0]);
+    heard.reset();
+    learn(false);
+    expect(heard.prompt).toEqual(five(0));
+    learn(true);
     learn(false); // "Set normal again"
-    expect(heard.prompt).toBe(SENTENCES[719]);
+    expect(heard.prompt).toEqual(five(715));
     random.mockReturnValue(0.5);
     learn(false);
     learn(true);
-    expect(heard.prompt).toBe(SENTENCES[719]);
-    heard.reset();
-    expect(heard.prompt).toBe(SENTENCES[360]);
+    expect(heard.prompt).toEqual(five(715));
+    heard.next(); // a Stop, learned or not
+    expect(heard.prompt).toEqual(five(360));
     random.mockRestore();
   });
 });
@@ -253,7 +255,7 @@ describe('trial worker', () => {
     vi.stubGlobal('self', scope);
     vi.resetModules();
     await import(/* @vite-ignore */ path);
-    const voice = synthVoice({ f0: 200, formants: tube(1090), seconds: 6, sampleRate, glideSemitones: 2 });
+    const voice = synthVoice({ f0: 200, formants: tube(1090), seconds: 7, sampleRate, glideSemitones: 2 });
     const send = (data: unknown) => scope.onmessage!({ data });
     send({ type: 'start', sampleRate, micSampleRate: sampleRate } satisfies ToWorker);
     if (gate !== undefined) send({ type: 'gate', db: gate });
@@ -295,10 +297,10 @@ describe('trial worker', () => {
       if (name === 'without') return expect(trial.sizes).toEqual([{ type: 'size', missing: true }]);
       const points = trial.sizes.flatMap((m) => m.points);
       expect(points.map((p) => p.t)).toEqual(normal.frames.map((f) => f.t));
-      // Zero weights read 0 everywhere. Nothing is shown until 4 s of voice have given your normal.
+      // Zero weights read 0 everywhere. Nothing is shown until 5 s of voice have given your normal.
       const first = points.findIndex((p) => p.resonance !== null);
-      expect(points[first].t).toBeGreaterThan(3.9);
-      expect(points[first].t).toBeLessThan(4.3);
+      expect(points[first].t).toBeGreaterThan(4.9);
+      expect(points[first].t).toBeLessThan(5.3);
       expect(points[points.length - 1].resonance).toBe(50);
       expect(trial.sizes[0].learned).toBe(false);
       expect(trial.sizes[trial.sizes.length - 1].learned).toBe(true);
@@ -325,7 +327,7 @@ describe('trial worker', () => {
     const after = async (): Promise<boolean[]> => {
       mock.mockClear();
       const sizes = () => mock.mock.calls.map(([m]) => m).filter((m) => m.type === 'size');
-      // 3 s of voice are not enough, 6 more are.
+      // 3 s of voice are not enough, 7 more are.
       send({ type: 'samples', samples: voice.slice(0, 3 * 48000) });
       const short = sizes().at(-1).learned;
       send({ type: 'samples', samples: voice.slice() });

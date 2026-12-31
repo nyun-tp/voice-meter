@@ -61,6 +61,8 @@ export function SizePanel({ replayed, onNormal, ...drawing }: Drawing & { replay
   const gone = replayed ? 'Live only' : heard.missing ? "The trial's model file is missing" : undefined;
   const waiting = !gone && !heard.learned;
   const series = gone || waiting ? [] : heard.points;
+  // After a Stop the last chart stays, but the sentences are already those for the next Start.
+  const comparing = !waiting && drawing.state === 'listening';
   const now = series[series.length - 1]?.t ?? 0;
   const current = liveValue(runs(series, 'resonance', now - look.CHART_SECONDS, now, look), now, look);
   const text = current ? `${normalWords(current.value)}, ${Math.round(current.value)} of 100` : 'no reading';
@@ -77,20 +79,21 @@ export function SizePanel({ replayed, onNormal, ...drawing }: Drawing & { replay
           <>
             {/* Above the chart, so that it stays put when the chart appears and is in view on a small phone. */}
             <div className="say">
-              {/* Both take the same place, so that the panel is as tall for one as for the other. */}
-              <div className={waiting ? undefined : 'off'}>
-                <p>
-                  Say <strong className="sentence">“{heard.prompt}”</strong> in your <em>normal</em> voice to better
-                  calibrate dark and bright
+              {/* The words for before and after learning are stacked, so that nothing moves between the two. */}
+              <div className="lead">
+                <p className={comparing ? 'off' : undefined}>
+                  Say these in your <em>normal</em> voice to better calibrate dark and bright
                 </p>
-                <p className="hint">Repeat it until the chart appears.</p>
+                <p className={comparing ? undefined : 'off'}>Now say the same five darker or brighter:</p>
               </div>
-              <div className={waiting ? 'off' : undefined}>
-                <p>Now say it darker or brighter:</p>
-                <p>
-                  <strong className="sentence">{heard.prompt}</strong>
-                </p>
-              </div>
+              <ol>
+                {heard.prompt.map((sentence) => (
+                  <li key={sentence}>{sentence}</li>
+                ))}
+              </ol>
+              <p className={comparing ? 'hint off' : 'hint'}>
+                The chart appears once it has heard enough. If it hasn't by the end, start again from 1.
+              </p>
             </div>
             <div className="plot">
               {!waiting && (
@@ -111,7 +114,7 @@ export function SizePanel({ replayed, onNormal, ...drawing }: Drawing & { replay
         )}
       </section>
       <p className="caption">
-        The middle is your normal voice. Compare the same sentence each time: other words, or a held vowel, can move the line on their own.
+        The middle is your normal voice. Say the same sentences each time: other words, or a held vowel, can move the line on their own.
       </p>
     </>
   );

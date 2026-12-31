@@ -60,6 +60,7 @@ export function useVoice(onRecorded: (build: () => Clip | null) => void) {
   const end = (run: Session, next: AppState): void => {
     if (session.current !== run) return;
     session.current = null;
+    heard.next(); // the ?size trial's sentences for the next time are on screen before it starts
     // The mic goes off first, so that nothing after it can leave it on.
     run.worker?.terminate();
     run.mic.stop();

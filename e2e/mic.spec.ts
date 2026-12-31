@@ -139,5 +139,5 @@ test('?size has the mic level too, and its line holds there', async ({ page }) =
   await expect(own).toContainText('no reading');
   await button(own, 'Set normal again').click();
   await page.waitForTimeout(3000); // over the line nothing is voice, so there is nothing to learn from
-  await expect(own.locator('.say > div:not(.off)')).toContainText('Repeat it until the chart appears.');
+  await expect(own.locator('.say .hint:not(.off)')).toContainText('The chart appears once it has heard enough.');
 });
