@@ -59,8 +59,8 @@ export function SizePanel({ replayed, onNormal, ...drawing }: Drawing & { replay
   const id = useId();
   const { look } = drawing;
   const gone = replayed ? 'Live only' : heard.missing ? "The trial's model file is missing" : undefined;
-  const instead = gone ?? (heard.learned ? undefined : 'Talk in your normal voice for a few seconds');
-  const series = instead ? [] : heard.points;
+  const waiting = !gone && !heard.learned;
+  const series = gone || waiting ? [] : heard.points;
   const now = series[series.length - 1]?.t ?? 0;
   const current = liveValue(runs(series, 'resonance', now - look.CHART_SECONDS, now, look), now, look);
   const text = current ? `${normalWords(current.value)}, ${Math.round(current.value)} of 100` : 'no reading';
@@ -71,17 +71,38 @@ export function SizePanel({ replayed, onNormal, ...drawing }: Drawing & { replay
           <h2 id={id}>{NAME}</h2>
           <p>{text}</p>
         </div>
-        {instead ? (
-          <p className="instead">{instead}</p>
+        {gone ? (
+          <p className="instead">{gone}</p>
         ) : (
-          <div className="plot">
-            <Canvas
-              {...drawing}
-              source={series}
-              label={`${NAME} chart: ${text}`}
-              draw={(ctx, w, h) => drawSize(ctx, w, h, series, look)}
-            />
-          </div>
+          <>
+            {/* Above the chart, so that it stays put when the chart appears and is in view on a small phone. */}
+            <div className="say">
+              {/* Both take the same place, so that the panel is as tall for one as for the other. */}
+              <div className={waiting ? undefined : 'off'}>
+                <p>
+                  Say <strong className="sentence">“{heard.prompt}”</strong> in your <em>normal</em> voice to better
+                  calibrate dark and bright
+                </p>
+                <p className="hint">Repeat it until the chart appears.</p>
+              </div>
+              <div className={waiting ? 'off' : undefined}>
+                <p>Now say it darker or brighter:</p>
+                <p>
+                  <strong className="sentence">{heard.prompt}</strong>
+                </p>
+              </div>
+            </div>
+            <div className="plot">
+              {!waiting && (
+                <Canvas
+                  {...drawing}
+                  source={series}
+                  label={`${NAME} chart: ${text}`}
+                  draw={(ctx, w, h) => drawSize(ctx, w, h, series, look)}
+                />
+              )}
+            </div>
+          </>
         )}
         {!gone && (
           <button type="button" className="again" disabled={drawing.state !== 'listening'} onClick={onNormal}>
@@ -90,7 +111,7 @@ export function SizePanel({ replayed, onNormal, ...drawing }: Drawing & { replay
         )}
       </section>
       <p className="caption">
-        The middle is your normal voice, so start by talking normally. Use whole sentences: a held vowel can read wrong.
+        The middle is your normal voice. Compare the same sentence each time: other words, or a held vowel, can move the line on their own.
       </p>
     </>
   );

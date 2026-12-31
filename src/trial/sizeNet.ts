@@ -1,7 +1,7 @@
 // A temporary trial, at ?size: how dark or bright a voice is against your own normal, from a small neural network.
 // To remove it: delete src/trial/, public/trial/, e2e/size.spec.ts, the ?size test in e2e/mic.spec.ts, its lines in
 // useVoice.ts and App.tsx, the exports added for it in App.tsx and draw.ts, the /public/trial/ line in .gitignore and
-// the Syrinx entry in public/licenses.txt.
+// the Syrinx entry in public/licenses.txt. Also src/sentences.json and its credit in README.md.
 //
 // The network and its weights are from Syrinx by Alice Sabrina Ivy (MIT, public/licenses.txt); this code is our own.
 import { MEDIAN_FORGET_AFTER_S, PITCH_STEP_S, RESONANCE_WINDOW_S } from '../config';
@@ -21,7 +21,7 @@ const LOWPASS_HZ = 7400;
 const LOWPASS_HALF_WIDTH_S = 0.002;
 const LINE_STEPS = 75; // the live line averages the latest 1.5 s of voice,
 const LINE_MIN_STEPS = 20; // and is shown from this many steps on
-const NORMAL_STEPS = 100; // your normal voice is the mean of the first 2 s of voice
+const NORMAL_STEPS = 200; // your normal voice is the mean of the first 4 s of voice
 // In ln x 100: this far from your normal reaches an end of the scale,
 const HALF_SCALE = 9.5;
 const NORMAL_HALF_BAND = 2; // and this far either way still counts as your normal

@@ -97,4 +97,6 @@ Add `?debug` to the address to see, at the bottom of the page: frames drawn per 
 | [fft.js](https://github.com/indutny/fft.js), Fourier transform | Fedor Indutny | MIT |
 | [Nunito](https://github.com/googlefonts/nunito), font | The Nunito Project Authors | SIL Open Font License 1.1 |
 
+The reading prompts are the [Harvard sentences](https://www.cs.columbia.edu/~hgs/audio/harvard.html), from Appendix C of the IEEE Recommended Practice for Speech Quality Measurements (1969).
+
 The full license texts of everything bundled into the built app are in [public/licenses.txt](public/licenses.txt), which is published beside it.
