@@ -4,7 +4,7 @@ import { FONT_WAIT_MS, PRESS_DEBOUNCE_MS, TEXT_REFRESH_MS } from '../config';
 import { LIVE, lookOf, type Look } from '../look';
 import { fullnessOf, zoneOf } from '../scoring';
 import { SIZE_TRIAL } from '../trial/session';
-import { SizePanels } from '../trial/SizeTrial';
+import { SizePanel } from '../trial/SizeTrial';
 import type { Frame, Measure, MeterReading, MicError, StopReason, Zone } from '../types';
 import type { Probe } from './debug';
 import { Clips, EARLIER, minutes } from './Clips';
@@ -418,7 +418,7 @@ export function App() {
           tabIndex={scrolls ? 0 : undefined}
         >
           {SIZE_TRIAL ? (
-            <SizePanels {...drawing} replayed={Boolean(replayed)} onNormal={voice.normalAgain} />
+            <SizePanel {...drawing} replayed={Boolean(replayed)} onNormal={voice.normalAgain} />
           ) : view === 'fullness' ? (
             <>
               <FullnessMap {...drawing} reading={reading} />

@@ -1,18 +1,11 @@
-/* The ?size trial's two panels: side by side, stacked on a phone. */
-.charts.trial { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: minmax(min-content, 1fr) auto; }
+/* The ?size trial's panel. */
+.charts.trial { display: flex; flex-direction: column; }
+.trial .panel { flex: 1 0 auto; }
 .trial .plot { flex: 1; min-height: 140px; }
 .trial .instead { flex: 1; display: grid; place-content: center; min-height: 140px; font-size: 13px; text-align: center; }
-.trial .caption { grid-column: 1 / -1; font-size: 12px; color: var(--textSecondary); text-align: center; text-wrap: balance; }
+.trial .caption { font-size: 12px; color: var(--textSecondary); text-align: center; text-wrap: balance; }
 .trial .again { align-self: center; margin-top: 4px; padding: 0 14px; background: var(--card); border: 2px solid var(--edge); }
-/* Side by side, the left panel holds the button's room, so that the two charts stay level. */
-@media (min-width: 600px) {
-  .trial .panel:not(.own)::after { content: ''; height: 48px; }
-}
-/* In a narrow panel the words take their own line, so that a longer one does not push the chart down. */
-@media (max-width: 899px) {
-  .trial .title p { flex-basis: 100%; }
-}
+/* On a phone the words take their own line, so that a longer one does not push the chart down. */
 @media (max-width: 599px) {
-  .charts.trial { display: flex; flex-direction: column; }
-  .trial .plot, .trial .instead { flex: none; height: 140px; }
+  .trial .title p { flex-basis: 100%; }
 }

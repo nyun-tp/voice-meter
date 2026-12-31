@@ -1,6 +1,7 @@
-// A temporary trial, at ?size: a second reading of size, from a small neural network, beside today's.
-// To remove it: delete src/trial/, public/trial/, e2e/size.spec.ts, its lines in useVoice.ts and App.tsx, the exports
-// added for it in App.tsx and draw.ts, the /public/trial/ line in .gitignore and the Syrinx entry in public/licenses.txt.
+// A temporary trial, at ?size: how dark or bright a voice is against your own normal, from a small neural network.
+// To remove it: delete src/trial/, public/trial/, e2e/size.spec.ts, the ?size test in e2e/mic.spec.ts, its lines in
+// useVoice.ts and App.tsx, the exports added for it in App.tsx and draw.ts, the /public/trial/ line in .gitignore and
+// the Syrinx entry in public/licenses.txt.
 //
 // The network and its weights are from Syrinx by Alice Sabrina Ivy (MIT, public/licenses.txt); this code is our own.
 import { MEDIAN_FORGET_AFTER_S, PITCH_STEP_S, RESONANCE_WINDOW_S } from '../config';
@@ -25,15 +26,15 @@ const NORMAL_STEPS = 100; // your normal voice is the mean of the first 2 s of v
 const HALF_SCALE = 9.5;
 const NORMAL_HALF_BAND = 2; // and this far either way still counts as your normal
 
-/** 0 (small) to 100 (large), with your normal voice at 50; `line` and `normal` in ln x 100, up is smaller. */
+/** 0 (dark) to 100 (bright), with your normal voice at 50; `line` and `normal` in ln x 100, up is a smaller voice. */
 export const positionFrom = (line: number, normal: number): number =>
-  Math.max(0, Math.min(100, 50 - (50 * (line - normal)) / HALF_SCALE));
+  Math.max(0, Math.min(100, 50 + (50 * (line - normal)) / HALF_SCALE));
 
 /** The positions that count as your normal. */
-export const BAND = [positionFrom(NORMAL_HALF_BAND, 0), positionFrom(-NORMAL_HALF_BAND, 0)];
+export const BAND = [positionFrom(-NORMAL_HALF_BAND, 0), positionFrom(NORMAL_HALF_BAND, 0)];
 
 export const normalWords = (position: number): string =>
-  position < BAND[0] ? 'smaller than your normal' : position > BAND[1] ? 'larger than your normal' : 'your normal';
+  position < BAND[0] ? 'darker than your normal' : position > BAND[1] ? 'brighter than your normal' : 'your normal';
 
 // ---- The weight file: "SYXNET01", two lengths, a JSON header, then the numbers. ----
 
@@ -530,7 +531,7 @@ export class SizeTrial {
     this.line.relearn();
   }
 
-  /** The frames again, with the position against your normal (0 to 100, large up) in place of the resonance. */
+  /** The frames again, with the position against your normal (0 dark to 100 bright) in place of the resonance. */
   judge(frames: Frame[]): Frame[] {
     return frames.map((f) => {
       const index = Math.round((f.t - RESONANCE_WINDOW_S / 2) / PITCH_STEP_S);

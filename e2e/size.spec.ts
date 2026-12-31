@@ -5,6 +5,7 @@ import { button, meter, test, word } from './page';
 
 const WEIGHTS = '**/trial/resonance-p1-a.bin';
 const REAL = 'public/trial/resonance-p1-a.bin';
+const NAME = 'Dark to bright';
 const panel = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
 const ink = (page: Page, name: string) =>
   panel(page, name).locator('canvas').evaluate((c) => (c as HTMLCanvasElement).toDataURL());
@@ -15,26 +16,30 @@ async function start(page: Page): Promise<void> {
   await expect(word(page)).toHaveText('Feminine', { timeout: 5000 });
 }
 
-test('?size shows both readings of size, moving, beside the meter', async ({ page }) => {
+test('?size shows one panel, dark to bright, moving, beside the meter', async ({ page }) => {
   test.skip(!existsSync(REAL), `needs the network's weights at ${REAL}`);
   await start(page);
   await expect(page.getByRole('group', { name: 'View' })).toHaveCount(0);
-  await expect(page.getByRole('main').getByRole('heading')).toHaveText(['Size now', 'New size (trial)']);
-  for (const name of ['Size now', 'New size (trial)']) {
-    await expect(panel(page, name)).toContainText(/\d+ of 100/, { timeout: 8000 });
-    const before = await ink(page, name);
-    await expect.poll(() => ink(page, name)).not.toBe(before);
-    await expect(panel(page, name)).not.toContainText('Hz');
-  }
-  await expect(page.getByRole('main')).toContainText('The right chart is scaled to you');
+  await expect(page.getByRole('main').getByRole('heading')).toHaveText([NAME]);
+  const own = panel(page, NAME);
+  await expect(own).toContainText(/(your normal|brighter than your normal|darker than your normal), \d+ of 100/, {
+    timeout: 8000,
+  });
+  await expect(own.getByRole('img')).toHaveAccessibleName(/^Dark to bright chart: .*your normal, \d+ of 100$/);
+  const before = await ink(page, NAME);
+  await expect.poll(() => ink(page, NAME)).not.toBe(before);
+  await expect(own).not.toContainText('Hz');
+  await expect(page.getByRole('main')).toContainText(
+    'The middle is your normal voice, so start by talking normally. Use whole sentences: a held vowel can read wrong.',
+  );
   await expect(meter(page)).toBeVisible();
 });
 
 const HINT = 'Talk in your normal voice for a few seconds';
 
-test('the new panel asks for your normal voice, then draws, and again on request', async ({ page }) => {
+test('the panel asks for your normal voice, then draws, and again on request', async ({ page }) => {
   test.skip(!existsSync(REAL), `needs the network's weights at ${REAL}`);
-  const own = panel(page, 'New size (trial)');
+  const own = panel(page, NAME);
   const again = button(own, 'Set normal again');
   await page.goto('./?size');
   await expect(own).toContainText(HINT);
@@ -53,12 +58,14 @@ test('the new panel asks for your normal voice, then draws, and again on request
   await expect(again).toBeDisabled();
 });
 
-test('the new panel fits at 320 wide', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 568 });
+for (const [width, height] of [[320, 568], [1280, 800]]) {
+test(`the one panel fits and takes the full width at ${width} wide`, async ({ page }) => {
+  await page.setViewportSize({ width, height });
   await start(page);
-  const own = panel(page, 'New size (trial)');
+  const own = panel(page, NAME);
   const check = async (): Promise<number> => {
     const card = (await own.boundingBox())!;
+    expect(card.width).toBeGreaterThanOrEqual((await page.getByRole('main').boundingBox())!.width - 1);
     const box = (await button(own, 'Set normal again').boundingBox())!;
     expect(box.height).toBeGreaterThanOrEqual(44);
     expect(box.x).toBeGreaterThanOrEqual(card.x);
@@ -72,18 +79,19 @@ test('the new panel fits at 320 wide', async ({ page }) => {
   await expect(own).toContainText(/\d+ of 100/, { timeout: 8000 });
   expect(await check()).toBe(learning); // nothing moves when the chart arrives
 });
+}
 
 test('without the model file the new panel says so and the rest works', async ({ page }) => {
   await page.context().route(WEIGHTS, (route) => route.fulfill({ status: 404, body: '' }));
   await start(page);
-  await expect(panel(page, 'New size (trial)')).toContainText("The trial's model file is missing");
-  await expect(panel(page, 'Size now')).toContainText(/\d+ of 100/);
+  await expect(panel(page, NAME)).toContainText("The trial's model file is missing");
+  await expect(page.getByRole('main').getByRole('heading')).toHaveText([NAME]);
   await button(page, 'Record').click();
   await page.waitForTimeout(1500);
   await button(page, 'Stop').click();
   await button(page, 'Clips (1)').click();
   await button(page, 'Play').click();
-  await expect(panel(page, 'New size (trial)')).toContainText('Live only');
+  await expect(panel(page, NAME)).toContainText('Live only');
 });
 
 test('without ?size nothing of the trial is fetched', async ({ page }) => {

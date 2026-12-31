@@ -1,5 +1,5 @@
 import { chromium, expect, type Page } from '@playwright/test';
-import { button, evenSaved, listen, meter, PHONE, read, test, watch } from './page';
+import { button, evenSaved, listen, meter, PHONE, read, test, watch, word } from './page';
 import { fakeMic } from './voices';
 
 const line = (page: Page) => meter(page).getByRole('slider', { name: 'Mic level threshold' });
@@ -130,12 +130,14 @@ test('at 320 px the line is easy to touch and nothing overflows', async ({ page 
   }
 });
 
-test('?size has the mic level too, and its line holds for both readings', async ({ page }) => {
+test('?size has the mic level too, and its line holds there', async ({ page }) => {
   await page.goto('./?size');
   await button(page, 'Start').click();
-  const now = page.getByRole('region', { name: 'Size now', exact: true });
-  await expect(now).toContainText(/\d+ of 100/, { timeout: 8000 });
+  const own = page.getByRole('region', { name: 'Dark to bright', exact: true });
+  await expect(word(page)).toHaveText('Feminine', { timeout: 5000 });
   await drag(page, 1);
-  await expect(now).toContainText('no reading');
-  await expect(page.getByRole('region', { name: 'New size (trial)', exact: true })).not.toContainText(/\d+ of 100/);
+  await expect(own).toContainText('no reading');
+  await button(own, 'Set normal again').click();
+  await page.waitForTimeout(3000); // over the line nothing is voice, so there is nothing to learn from
+  await expect(own).toContainText('Talk in your normal voice');
 });

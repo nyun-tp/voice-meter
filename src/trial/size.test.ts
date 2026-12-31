@@ -15,6 +15,7 @@ const HEADER = {
   calibration: { gain: 0.95 },
 };
 const DATA_BYTES = 2510540;
+const REAL = 'public/trial/resonance-p1-a.bin';
 
 /** A file of the right layout whose every weight is zero. */
 function blank(header: unknown = HEADER, magic = 'SYXNET01', data = DATA_BYTES): ArrayBuffer {
@@ -90,9 +91,8 @@ describe('weight file', () => {
     expect(steps[0]).toBe(0);
   });
 
-  const real = 'public/trial/resonance-p1-a.bin';
-  it.skipIf(!existsSync(real))(`reads the real file (skipped when ${real} is absent)`, () => {
-    const bytes = readFileSync(real);
+  it.skipIf(!existsSync(REAL))(`reads the real file (skipped when ${REAL} is absent)`, () => {
+    const bytes = readFileSync(REAL);
     const net = new SizeNet(parseWeights(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length) as ArrayBuffer));
     const steps = net.push(synthVoice({ f0: 150, formants: tube(1100), seconds: 1, sampleRate: 16000 }));
     expect(steps.every(Number.isFinite)).toBe(true);
@@ -176,24 +176,24 @@ describe('live line', () => {
   });
 });
 
-describe('position, 0 small to 100 large', () => {
-  it('is 50 at your normal and goes down as the voice gets smaller', () => {
+describe('position, 0 dark to 100 bright', () => {
+  it('is 50 at your normal and goes up as the voice gets smaller, which is brighter', () => {
     expect(positionFrom(3, 3)).toBe(50);
-    expect(positionFrom(3 + 4.75, 3)).toBeCloseTo(25);
-    expect(positionFrom(3 - 4.75, 3)).toBeCloseTo(75);
+    expect(positionFrom(3 + 4.75, 3)).toBeCloseTo(75);
+    expect(positionFrom(3 - 4.75, 3)).toBeCloseTo(25);
   });
 
   it('clips at the ends', () => {
-    expect(positionFrom(20, 3)).toBe(0);
-    expect(positionFrom(-20, 3)).toBe(100);
+    expect(positionFrom(20, 3)).toBe(100);
+    expect(positionFrom(-20, 3)).toBe(0);
   });
 
   it('counts 2 either way as your normal, edges included', () => {
     expect(BAND.map(Math.round)).toEqual([39, 61]);
     expect(normalWords(positionFrom(2, 0))).toBe('your normal');
     expect(normalWords(positionFrom(-2, 0))).toBe('your normal');
-    expect(normalWords(positionFrom(2.01, 0))).toBe('smaller than your normal');
-    expect(normalWords(positionFrom(-2.01, 0))).toBe('larger than your normal');
+    expect(normalWords(positionFrom(2.01, 0))).toBe('brighter than your normal');
+    expect(normalWords(positionFrom(-2.01, 0))).toBe('darker than your normal');
   });
 });
 
@@ -268,6 +268,20 @@ describe('trial worker', () => {
       expect(trial.sizes[trial.sizes.length - 1].learned).toBe(true);
     });
   }
+
+  it.skipIf(!existsSync(REAL))(`reads a smaller voice as brighter than your normal (skipped when ${REAL} is absent)`, async () => {
+    const bytes = readFileSync(REAL);
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response(bytes)));
+    const { send, mock } = await run('./sizeWorker.ts', 48000); // learns from a voice of 1090 Hz spacing
+    const last = (spacing: number): number => {
+      mock.mockClear();
+      const samples = synthVoice({ f0: 200, formants: tube(spacing), seconds: 3, sampleRate: 48000, glideSemitones: 2 });
+      send({ type: 'samples', samples });
+      return mock.mock.calls.map(([m]) => m).filter((m) => m.type === 'size').at(-1).points.at(-1).resonance;
+    };
+    expect(last(1200)).toBeGreaterThan(BAND[1]);
+    expect(last(1000)).toBeLessThan(BAND[0]);
+  });
 
   it('learns your normal again when asked, and at a new start', async () => {
     vi.stubGlobal('fetch', () => Promise.resolve(new Response(blank())));
