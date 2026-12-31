@@ -99,30 +99,40 @@ test(`the one panel fits and takes the full width at ${width} wide`, async ({ pa
   await page.setViewportSize({ width, height });
   await page.addInitScript(pickAt(LONGEST));
   await start(page);
-  await asks(page, LONGEST);
-  await expect(panel(page, NAME).locator('.lead em:visible')).toHaveText('normal');
-  const size = await panel(page, NAME).locator('ol li').first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
-  expect(size).toBeGreaterThanOrEqual(15);
-  // The sentences come before the chart, and on a desktop window nothing needs a scroll.
-  const list = (await panel(page, NAME).locator('.say').boundingBox())!;
-  expect(list.y + list.height).toBeLessThanOrEqual((await panel(page, NAME).locator('.plot').boundingBox())!.y);
-  if (width === 1280) {
-    expect(await page.getByRole('main').evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
-  }
   const own = panel(page, NAME);
-  const check = async (): Promise<number> => {
+  /** The card takes the full width and nothing scrolls sideways; on a desktop window nothing needs a scroll. */
+  const fits = async () => {
     const card = (await own.boundingBox())!;
     expect(card.width).toBeGreaterThanOrEqual((await page.getByRole('main').boundingBox())!.width - 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    expect(await own.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    if (width === 1280) {
+      expect(await page.getByRole('main').evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+    }
+    return card;
+  };
+  if (!existsSync(REAL)) {
+    // No sentences, chart or button without the model: only the panel itself is left to fit.
+    await expect(own).toContainText("The trial's model file is missing");
+    await fits();
+    return;
+  }
+  await asks(page, LONGEST);
+  await expect(own.locator('.lead em:visible')).toHaveText('normal');
+  const size = await own.locator('ol li').first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  expect(size).toBeGreaterThanOrEqual(15);
+  // The sentences come before the chart.
+  const list = (await own.locator('.say').boundingBox())!;
+  expect(list.y + list.height).toBeLessThanOrEqual((await own.locator('.plot').boundingBox())!.y);
+  const check = async (): Promise<number> => {
+    const card = await fits();
     const box = (await button(own, 'Set normal again').boundingBox())!;
     expect(box.height).toBeGreaterThanOrEqual(44);
     expect(box.x).toBeGreaterThanOrEqual(card.x);
     expect(box.x + box.width).toBeLessThanOrEqual(card.x + card.width);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
-    expect(await own.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
     return card.height;
   };
   const learning = await check();
-  if (!existsSync(REAL)) return;
   const words = await own.locator('.say').boundingBox();
   const under = await button(own, 'Set normal again').boundingBox();
   await expect(own).toContainText(/\d+ of 100/, { timeout: 15_000 });

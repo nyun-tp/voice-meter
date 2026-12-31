@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { chromium, expect, type Page } from '@playwright/test';
 import { button, evenSaved, listen, meter, PHONE, read, test, watch, word } from './page';
 import { fakeMic } from './voices';
@@ -7,6 +8,7 @@ const automatic = (page: Page) => meter(page).getByRole('checkbox', { name: 'Aut
 const pitch = (page: Page) => page.getByRole('region', { name: 'Pitch', exact: true });
 const HINT = 'Sound quieter than the line is ignored.';
 const UNHEARD = 'Nothing is louder than the line. Lower it to be heard.';
+const REAL = 'public/trial/resonance-p1-a.bin';
 
 /** Drags the thumb to `share` of the way along the slider. */
 async function drag(page: Page, share: number): Promise<void> {
@@ -137,6 +139,9 @@ test('?size has the mic level too, and its line holds there', async ({ page }) =
   await expect(word(page)).toHaveText('Feminine', { timeout: 5000 });
   await drag(page, 1);
   await expect(own).toContainText('no reading');
+  await expect(meter(page).getByText(UNHEARD)).toBeVisible({ timeout: 8000 });
+  // Without the model the panel has nothing to learn, so it has no button to press.
+  if (!existsSync(REAL)) return;
   await button(own, 'Set normal again').click();
   await page.waitForTimeout(3000); // over the line nothing is voice, so there is nothing to learn from
   await expect(own.locator('.say .hint:not(.off)')).toContainText('The chart appears once it has heard enough.');
