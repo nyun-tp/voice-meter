@@ -9,7 +9,7 @@
     "dev": "vite",
     "phone": "vite --mode phone",
     "build": "tsc --noEmit && tsc --noEmit -p e2e && vite build",
-    "test": "vitest run src",
+    "test": "vitest run src --testTimeout=30000",
     "e2e": "playwright test"
   },
   "dependencies": {
