@@ -105,7 +105,8 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .charts:focus-visible { outline-offset: -3px; }
 .charts > * { flex: none; }
 .charts.even { display: grid; grid-template-columns: 1fr 1fr; align-content: start; }
-.even .plot { height: clamp(140px, 26dvh, 260px); }
+/* Two rows of these: each gives up half of the 50px that the mic level adds to the meter card. */
+.even .plot { height: clamp(140px, calc(26dvh - 25px), 260px); }
 .charts.focus { display: flex; flex-direction: column; }
 .focus .pitch { flex: 1 0 auto; }
 /* Low enough that a notice in the meter card still leaves a 320x664 screen without scrolling. */

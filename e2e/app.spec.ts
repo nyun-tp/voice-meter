@@ -597,8 +597,12 @@ test('the charts are a tab stop only when they scroll', async ({ page }) => {
   const charts = page.getByRole('main');
   for (const view of ['Even', 'Pitch focus']) {
     await button(page, view).click();
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await expect(charts).not.toHaveAttribute('tabindex');
+    for (const height of [900, 860]) {
+      await page.setViewportSize({ width: 1280, height });
+      // Measured too: the tab stop follows a frame later, so its absence alone could be read too soon.
+      expect(await charts.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+      await expect(charts).not.toHaveAttribute('tabindex');
+    }
     await page.setViewportSize(LANDSCAPE);
     await expect(charts).toHaveAttribute('tabindex', '0');
   }
